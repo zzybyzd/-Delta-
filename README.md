@@ -35,9 +35,9 @@
 
 ### 物理建模与风险感知契约
 
-- **机器人与动作空间**：三主动臂关节角范围 $[-10^\circ, 90^\circ]$，起始复位角 $(0^\circ, 0^\circ, 0^\circ)$（末端初始位置约 $(0.023,\, 0.0,\, -271.465)\text{ mm}$）；底层输出 **26 维离散关节角增量动作** $\mathcal{A}_{\text{low}} = \{-1, 0, +1\}^3 \setminus \{(0,0,0)\}$。
-- **目标与碰撞约束**：目标点在 $x, y \in [-100, 100]\text{ mm},\, z = -345\text{ mm}$ 随机采样，成功判定半径 $R_{\text{succ}} = 5.0\text{ mm}$，总碰撞半径 $R_{\text{coll}} = R_{\text{ee}}(5) + R_{\text{obs}}(8) + m_s(3) = 16.0\text{ mm}$，单回合最大步数 $T_{\max} = 250$。
-- **动态风险物理量**：每步实时计算几何安全余量 $c_t = \|\mathbf{p}_{\text{obs}} - \mathbf{p}_{\text{ee}}\|_2 - R_{\text{coll}}$、径向接近速度 $v_{\text{close}}$ 与预计碰撞时间 $\text{TTC}$，与相对位置/速度共同组成 **9 维障碍物动态风险状态** $\mathbf{s}_o$（底层总观测 **15 维**，高层拼接时间进度比 $t/T_{\max}$ 共 **16 维**）。
+- **机器人与动作空间**：三主动臂关节角范围 $`[-10^\circ, 90^\circ]`$，起始复位角 $`(0^\circ, 0^\circ, 0^\circ)`$（末端初始位置约 $`(0.023,\, 0.0,\, -271.465)\,\mathrm{mm}`$）；底层输出 **26 维离散关节角增量动作** $`\mathcal{A}_{\mathrm{low}} = \{-1, 0, +1\}^3 \setminus \{(0,0,0)\}`$。
+- **目标与碰撞约束**：目标点在 $`x, y \in [-100, 100]\,\mathrm{mm},\; z = -345\,\mathrm{mm}`$ 随机采样，成功判定半径 $`R_{\mathrm{succ}} = 5.0\,\mathrm{mm}`$，总碰撞半径 $`R_{\mathrm{coll}} = R_{\mathrm{ee}}(5) + R_{\mathrm{obs}}(8) + m_s(3) = 16.0\,\mathrm{mm}`$，单回合最大步数 $`T_{\max} = 250`$。
+- **动态风险物理量**：每步实时计算几何安全余量 $`c_t = \|\mathbf{p}_{\mathrm{obs}} - \mathbf{p}_{\mathrm{ee}}\|_2 - R_{\mathrm{coll}}`$、径向接近速度 $`v_{\mathrm{close}}`$ 与预计碰撞时间 $`\mathrm{TTC}`$，与相对位置/速度共同组成 **9 维障碍物动态风险状态** $`\mathbf{s}_o`$（底层总观测 **15 维**，高层拼接时间进度比 $`t / T_{\max}`$ 共 **16 维**）。
 
 ---
 
@@ -47,20 +47,26 @@
 
 ### 创新点 1：风险门控遇险引导奖励（Risk-Guided Reward Shaping）
 
-在基础任务奖励 $r_{\text{base}}$ 与连续近障/TTC 联合惩罚 $r_{\text{safe}}$ 之外，当机器人进入风险预警区（$c_t < 40\text{ mm}$ 或 $\text{TTC} < 18$ 步）时，激活综合预警风险系数 $g_{\text{guid}} \in [0, 1]$ 并施加四项遇险引导奖励：
+在基础任务奖励 $`r_{\mathrm{base}}`$ 与连续近障/TTC 联合惩罚 $`r_{\mathrm{safe}}`$ 之外，当机器人进入风险预警区（$`c_t < 40\,\mathrm{mm}`$ 或 $`\mathrm{TTC} < 18`$ 步）时，激活综合预警风险系数 $`g_{\mathrm{guid}} \in [0, 1]`$ 并施加四项遇险引导奖励：
 
-$$r_{\text{guid}} = \operatorname{clip}\!\left(-w_a g_{\text{guid}} v_{\text{app}} + w_e g_{\text{guid}} v_{\text{esc}} + w_c g_{\text{guid}} \frac{\Delta c_t}{c_{\text{warn}}} - w_{\text{cut}} g_{\text{guid}} \max(r_{\text{prog}}, 0),\; -2.5,\; 0.8\right)$$
+$$
+r_{\mathrm{guid}} = \mathrm{clip}\!\left(-w_a g_{\mathrm{guid}} v_{\mathrm{app}} + w_e g_{\mathrm{guid}} v_{\mathrm{esc}} + w_c g_{\mathrm{guid}} \frac{\Delta c_t}{c_{\mathrm{warn}}} - w_{\mathrm{cut}} g_{\mathrm{guid}} \max(r_{\mathrm{prog}}, 0),\; -2.5,\; 0.8\right)
+$$
 
-其中关键项 $-w_{\text{cut}} g_{\text{guid}} \max(r_{\text{prog}}, 0)$（$w_{\text{cut}} = 0.7$）会在高危状态下**自动削弱正向靠近目标奖励**，从激励源头上抑制机械臂“为了吃进度分而顶着障碍物硬冲”的短视行为。
+其中关键项 $`-w_{\mathrm{cut}} g_{\mathrm{guid}} \max(r_{\mathrm{prog}}, 0)`$（$`w_{\mathrm{cut}} = 0.7`$）会在高危状态下**自动削弱正向靠近目标奖励**，从激励源头上抑制机械臂“为了吃进度分而顶着障碍物硬冲”的短视行为。
 
 ---
 
 ### 创新点 2：双分支风险门控策略网络（Dual-Branch Risk-Gated Policy Network）
 
 摒弃传统单路拼接 MLP，高层与底层均采用同构的双分支风险门控策略网络：
-1. **双流独立编码**：分别对目标运动特征 $\mathbf{s}_g$（底层 6 维 / 高层 7 维）与障碍物风险特征 $\mathbf{s}_o$（9 维）进行两层 `Linear + LayerNorm + Tanh` 独立编码，输出 $\mathbf{h}_g$ 与 $\mathbf{h}_o$；
-2. **自适应风险门控**：风险门控支路经负偏置（$b_{g2} = -1.0$，初始门控值约 `0.269`）Sigmoid 输出标量权重 $g_{\text{risk}} \in (0, 1)$，无险时低扰动高效直达、遇险时自动放大避障权重；
-3. **跨支路交互与四路融合**：构造逐元素交互特征 $\mathbf{h}_{\text{inter}} = \mathbf{h}_g \odot \tanh(\mathbf{W}_{\text{inter}}\mathbf{h}_o + \mathbf{b}_{\text{inter}})$，四路拼接 $\mathbf{h}_{\text{fuse}} = [\mathbf{h}_g,\; \mathbf{h}_o,\; g_{\text{risk}}\mathbf{h}_o,\; \mathbf{h}_{\text{inter}}]$ 后经融合层与 $[-10, 10]$ 幅度截断输出动作分布。
+1. **双流独立编码**：分别对目标运动特征 $`\mathbf{s}_g`$（底层 6 维 / 高层 7 维）与障碍物风险特征 $`\mathbf{s}_o`$（9 维）进行两层 `Linear + LayerNorm + Tanh` 独立编码，输出 $`\mathbf{h}_g`$ 与 $`\mathbf{h}_o`$；
+2. **自适应风险门控**：风险门控支路经负偏置（$`b_{g2} = -1.0`$，初始门控值约 `0.269`）Sigmoid 输出标量权重 $`g_{\mathrm{risk}} \in (0, 1)`$，无险时低扰动高效直达、遇险时自动放大避障权重；
+3. **跨支路交互与四路融合**：构造逐元素交互特征并执行四路特征拼接，经融合层与 $`[-10, 10]`$ 幅度截断后输出动作分布：
+
+$$
+\mathbf{h}_{\mathrm{inter}} = \mathbf{h}_g \odot \tanh\!\left(\mathbf{W}_{\mathrm{inter}}\mathbf{h}_o + \mathbf{b}_{\mathrm{inter}}\right), \qquad \mathbf{h}_{\mathrm{fuse}} = \left[\mathbf{h}_g,\; \mathbf{h}_o,\; g_{\mathrm{risk}}\mathbf{h}_o,\; \mathbf{h}_{\mathrm{inter}}\right]
+$$
 
 <p align="center">
   <img src="assets/fig2_dual_branch_network.png" alt="双分支风险门控策略网络结构图" width="82%" />
@@ -73,12 +79,12 @@ $$r_{\text{guid}} = \operatorname{clip}\!\left(-w_a g_{\text{guid}} v_{\text{app
 ### 创新点 3：局部正交系十选项分层子目标规划、三步安全修正与突发险情中断重规划
 
 为赋予机器人中短期绕行与避让能力，同时避免传统 HRL 子目标越界或难以收敛的问题：
-- **尺度标定与局部正交系十选项空间**：基于实测底层单步位移中位数 $\delta = 3.453\text{ mm}$ 与规划步长 $K$（标称 $10$ 步，训练期 $K \in [6, 14]$ 随机采样），沿末端指向目标方向构建局部正交坐标系 $(\mathbf{u}, \mathbf{v}, \mathbf{w})$，定义 **10 个离散高层选项**：
-  - `Option 0`：**直达终点**（$\mathbf{g}_{\text{sub}} = \mathbf{g}$，跳过修正，与单层模型输入逐元素误差为 `0.0`，实现单层双分支参数**无损热启动**）；
-  - `Option 1~8`：**八方位侧绕**（垂直前向轴平面每隔 $45^\circ$ 均匀分布）；
+- **尺度标定与局部正交系十选项空间**：基于实测底层单步位移中位数 $`\delta = 3.453\,\mathrm{mm}`$ 与规划步长 $`K`$（标称 $`10`$ 步，训练期 $`K \in [6, 14]`$ 随机采样），沿末端指向目标方向构建局部正交坐标系 $`(\mathbf{u}, \mathbf{v}, \mathbf{w})`$，定义 **10 个离散高层选项**：
+  - `Option 0`：**直达终点**（$`\mathbf{g}_{\mathrm{sub}} = \mathbf{g}`$，跳过修正，与单层模型输入逐元素误差为 `0.0`，实现单层双分支参数**无损热启动**）；
+  - `Option 1~8`：**八方位侧绕**（垂直前向轴平面每隔 $`45^\circ`$ 均匀分布）；
   - `Option 9`：**背离障碍物退避**。
-- **三步硬性安全修正（针对 Option 1~9）**：① **可达距离缩放**（限制在 $\rho_{\max} K \delta$ 内）→ ② **工作空间边界裁剪**（$x, y \in [-130, 130]\text{ mm},\, z \in [-345, -271]\text{ mm}$）→ ③ **四向优先级障碍物推离**（推离至安全半径 $R_{\text{safe}} = 21.0\text{ mm}$ 之外）。
-- **突发危险提前中断与变步长 SMDP 更新**：执行子目标期间若进入危险态（$c_t < 25\text{ mm}$ 或靠近且 $\text{TTC} < 8$ 步），在满足最小保持步数 $k_{\min}=3$ 步后立即中断原选项并触发高层重规划；高层更新按实际执行步数 $k$ 使用动态折扣 $\gamma^k$。
+- **三步硬性安全修正（针对 Option 1~9）**：① **可达距离缩放**（限制在 $`\rho_{\max} K \delta`$ 内）→ ② **工作空间边界裁剪**（$`x, y \in [-130, 130]\,\mathrm{mm},\; z \in [-345, -271]\,\mathrm{mm}`$）→ ③ **四向优先级障碍物推离**（推离至安全半径 $`R_{\mathrm{safe}} = 21.0\,\mathrm{mm}`$ 之外）。
+- **突发危险提前中断与变步长 SMDP 更新**：执行子目标期间若进入危险态（$`c_t < 25\,\mathrm{mm}`$ 或靠近且 $`\mathrm{TTC} < 8`$ 步），在满足最小保持步数 $`k_{\min} = 3`$ 步后立即中断原选项并触发高层重规划；高层更新按实际执行步数 $`k`$ 使用动态折扣 $`\gamma^k`$。
 
 <p align="center">
   <img src="assets/fig3_subgoal_correction.png" alt="局部三维坐标系十选项子目标与三步安全修正示意图" width="88%" />
@@ -108,15 +114,15 @@ $$r_{\text{guid}} = \operatorname{clip}\!\left(-w_a g_{\text{guid}} v_{\text{app
 
 | 评价指标 | 传统基线 `flat21_base`<br>（单分支 MLP，0 创新） | 中间对照 `flat26`<br>（双分支 + 遇险引导，2 创新） | **本文完整方法 `hrl5_best`**<br>（**三项创新全启用**） | 相对传统基线变化 |
 | :--- | :---: | :---: | :---: | :---: |
-| **总安全成功率（%）** | 74.6% *(373/500)* | 91.6% *(458/500)* | **99.0%** *(495/500)* | **+24.4%** ($p = 2.05 \times 10^{-33}$) |
+| **总安全成功率（%）** | 74.6% *(373/500)* | 91.6% *(458/500)* | **99.0%** *(495/500)* | **+24.4%**（$`p = 2.05 \times 10^{-33}`$） |
 | **总碰撞率（%）** | 25.4% | 8.4% | **1.0%** | **-24.4%** |
 | **超时率 / 越界率（%）** | 0.0% / 0.0% | 0.0% / 0.0% | **0.0% / 0.0%** | 零超时、零越界 |
 | **平均最小安全余量（mm）** | 10.24 | 16.05 | **19.95** | **+94.8%** |
-| 简单 `easy` 安全成功率（$n=50$） | 88.0% | 98.0% | **100.0%** | +12.0% |
-| 中等 `medium` 安全成功率（$n=77$） | 88.3% | 100.0% | **100.0%** | +11.7% |
-| 困难 `hard` 安全成功率（$n=123$） | 85.4% | 99.2% | **100.0%** | +14.6% |
-| 快速横穿 `cross` 安全成功率（$n=124$） | 75.0% | 95.2% | **99.2%** | +24.2% |
-| **终点封堵 `guard` 安全成功率（$n=126$）** | 50.0% | 73.0% | **96.8%** | **+46.8%** |
+| 简单 `easy` 安全成功率（$`n=50`$） | 88.0% | 98.0% | **100.0%** | +12.0% |
+| 中等 `medium` 安全成功率（$`n=77`$） | 88.3% | 100.0% | **100.0%** | +11.7% |
+| 困难 `hard` 安全成功率（$`n=123`$） | 85.4% | 99.2% | **100.0%** | +14.6% |
+| 快速横穿 `cross` 安全成功率（$`n=124`$） | 75.0% | 95.2% | **99.2%** | +24.2% |
+| **终点封堵 `guard` 安全成功率（$`n=126`$）** | 50.0% | 73.0% | **96.8%** | **+46.8%** |
 
 <p align="center">
   <img src="assets/fig5_ablation_comparison.png" alt="三种方法在五级动态障碍物场景下的消融对比统计图" width="88%" />
@@ -168,7 +174,7 @@ $$r_{\text{guid}} = \operatorname{clip}\!\left(-w_a g_{\text{guid}} v_{\text{app
 
 ## 五、仓库目录结构与权重说明
 
-本仓库完整保留了从早期扁平 PPO 实验探索到最终分层避障方法、消融实验及课程/专利交付材料的全套代码与数据：
+本仓库完整保留了从早期扁平 PPO 实验探索到最终分层避障方法、消融实验及成果图集的全套代码与数据：
 
 ```text
 PPO/
@@ -182,8 +188,7 @@ PPO/
 │   ├── 相关代码/
 │   │   ├── 01_本文方法_分层强化学习主程序/   # hrl_main.py & hrl5_config.json
 │   │   ├── 02_对比基线/                    # ppo_main_21.py & ppo_main_26.py
-│   │   ├── 03_对比实验/                    # run_patent_ablation.py
-│   │   └── 04_附图生成与校验/               # 专利/报告附图生成与质检脚本
+│   │   └── 03_对比实验/                    # run_patent_ablation.py
 │   └── 相关图像/
 │       ├── 01_说明书附图/                   # 600 DPI 高清图（含 SVG 矢量备份）
 │       ├── 02_训练曲线/                    # 基线 / 中间对照 / 本文方法训练曲线
@@ -197,7 +202,7 @@ PPO/
 │       ├── run_patent_ablation.py         # 500 回合同种子消融对照脚本
 │       ├── hrl1~hrl6_*                    # 各阶段训练配置、回报日志、曲线与统计 JSON
 │       ├── test1/ & testcal/              # 500 轮三模型同源测试与标定数据
-│       └── ablation_patent/               # 消融汇总表、轨迹 CSV、附图与说明书/权利要求书文稿
+│       └── ablation_patent/               # 消融汇总表、轨迹 CSV、成果图与报告文稿
 └── ppo_main_2,3 ~ ppo_main_28_hrl/        # 完整历史迭代记录（含 ppo_eval_11 评测脚本）
 ```
 
@@ -246,19 +251,3 @@ python run_patent_ablation.py --models hrl5_best --mode real --episodes 500 --se
 ```bash
 python hrl_main/gemini/hrl_main.py
 ```
-
-### 4. 重新生成并质检论文 / 专利附图
-
-仓库已附带完整的实验统计 JSON、轨迹 CSV 与绘图脚本，可直接一键复现全部 7 张 600 DPI 附图及质检报告：
-
-```bash
-cd hrl_main/gemini/ablation_patent
-python generate_patent_figures.py
-python verify_patent_figures.py
-```
-
----
-
-## 七、致谢与协议
-
-本项目基于 [MIT License](LICENSE) 开源，供课程交流、学术研究与 Delta 并联机器人动态避障控制参考。

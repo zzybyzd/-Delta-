@@ -6,6 +6,13 @@
 *.h5
 !hrl_main/saved_models/5_hrl_best.pth
 
+# === 专利附图生成与校验脚本（从 GitHub 仓库移除，保留本地文件） ===
+generate_patent_figures.py
+patent_diagrams_svg.py
+patent_plots_data.py
+verify_patent_figures.py
+作业/相关代码/04_附图生成与校验/
+
 # === Python 缓存与构建产物 ===
 __pycache__/
 *.py[cod]
