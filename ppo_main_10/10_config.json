@@ -1,0 +1,76 @@
+{
+    "num_episodes": 2000,
+    "hidden_dim": 1024,
+    "gamma": 0.95,
+    "actor_lr": 0.0001,
+    "critic_lr": 0.0005,
+    "lmbda": 0.95,
+    "epochs": 3,
+    "eps": 0.2,
+    "up": 90,
+    "down": -10,
+    "episode_max_steps": 250,
+    "rollout_steps": 2048,
+    "entropy_coef": 0.01,
+    "state_dim": 15,
+    "action_dim": 26,
+    "entropy_config": {
+        "adaptive_entropy": true,
+        "entropy_coef_init": 0.01,
+        "entropy_coef_min": 0.0001,
+        "entropy_coef_max": 0.02,
+        "target_entropy_ratio": 0.4,
+        "target_entropy": 1.3032386152085929,
+        "entropy_adapt_lr": 0.02
+    },
+    "plot_name_prefix": "10",
+    "excel_file": "ppo_main_10.xlsx",
+    "use_state_norm": true,
+    "state_norm_type": "angle_center_scale + target_relative_position_by_initial_distance",
+    "network_config": {
+        "actor_type": "1_hidden_layer_layernorm_tanh",
+        "critic_type": "2_hidden_layer_layernorm_tanh",
+        "critic_use_layernorm": true,
+        "critic_output_gain": 1.0,
+        "actor_output_gain": 0.01
+    },
+    "reward_config": {
+        "reward_progress_coef": 20.0,
+        "reward_distance_coef": 1.0,
+        "reward_step_penalty": 0.02,
+        "reward_success": 50.0,
+        "reward_fail": 30.0,
+        "success_radius": 5.0
+    },
+    "obstacle_config": {
+        "use_dynamic_obstacle": true,
+        "obstacle_base_pos": [
+            25.0,
+            -60.0,
+            -345.0
+        ],
+        "obstacle_amp": [
+            0.0,
+            35.0,
+            0.0
+        ],
+        "obstacle_period": 80,
+        "obstacle_radius": 8.0,
+        "obstacle_phase": 0.0,
+        "obstacle_dt": 1.0,
+        "obstacle_mode": "sin",
+        "ee_radius": 5.0,
+        "safety_margin": 3.0,
+        "obstacle_pos_scale": 100.0,
+        "obstacle_vel_scale": 10.0,
+        "ttc_max": 50.0,
+        "obstacle_collision_done": true,
+        "reward_obstacle_collision": 40.0,
+        "use_obstacle_near_penalty": false,
+        "obstacle_near_clearance": 10.0,
+        "obstacle_near_penalty_coef": 0.0,
+        "use_ttc_penalty": false,
+        "ttc_threshold": 10.0,
+        "ttc_penalty_coef": 0.0
+    }
+}

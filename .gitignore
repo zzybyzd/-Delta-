@@ -1,0 +1,38 @@
+# === 模型权重：仅保留包含全部三项创新点的最终最优分层模型权重 ===
+*.pth
+*.pt
+*.ckpt
+*.onnx
+*.h5
+!hrl_main/saved_models/5_hrl_best.pth
+
+# === Python 缓存与构建产物 ===
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# === IDE 与编辑器配置 ===
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# === 操作系统与 Office 临时锁文件 ===
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*
+*.tmp
+*.bak
+
+# === 虚拟环境 ===
+.venv/
+venv/
+env/

@@ -1,0 +1,19 @@
+{
+    "eval_prefix": "C:\\19039\\Desktop\\大创\\训练代码\\Delta\\PPO\\ppo_eval_11\\eval_results\\11_eval_random_phase",
+    "num_eval_episodes": 100,
+    "phase_mode": "random",
+    "fixed_phase": null,
+    "deterministic": true,
+    "success_rate": 0.98,
+    "safe_success_rate": 0.98,
+    "collision_rate": 0.02,
+    "danger_rate": 0.02,
+    "avg_return": 42.24306747080616,
+    "avg_steps": 52.81,
+    "avg_steps_safe_success": 53.10204081632653,
+    "overall_min_obstacle_clearance": -0.419158935546875,
+    "terminal_reason_counts": {
+        "safe_success": 98,
+        "obstacle_collision": 2
+    }
+}

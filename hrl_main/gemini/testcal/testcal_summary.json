@@ -1,0 +1,504 @@
+{
+    "test_settings": {
+        "preset": "before_train",
+        "test_id": "cal",
+        "models": [
+            {
+                "name": "low_only",
+                "type": "hrl_low_only",
+                "file": "5_hrl_best.pth"
+            }
+        ],
+        "n_episodes": 400,
+        "seed": 20261120,
+        "high_mode": "sample",
+        "low_mode": "sample",
+        "level_probs": {
+            "guard": 0.5,
+            "guard_hold": 0.5
+        },
+        "replay_episodes": null,
+        "plot_failures": 10,
+        "save_trajectories": "failures",
+        "device": "auto",
+        "use_mock_robot": false,
+        "script_dir": null
+    },
+    "episodes_tested": 400,
+    "baseline": "low_only",
+    "models": {
+        "low_only": {
+            "info": {
+                "type": "hrl_low_only",
+                "path": "C:\\19039\\Desktop\\训练代码\\Delta\\PPO\\hrl_main\\saved_models\\5_hrl_best.pth",
+                "note": "只用分层模型的低层；高层固定选直达",
+                "saved_at_episode": 4000,
+                "saved_eval_safe_success_rate": 1.0,
+                "hrl_config_used": {
+                    "option_max_steps": 10,
+                    "step_displacement": 3.453,
+                    "subgoal_bounds": {
+                        "x": [
+                            -130.0,
+                            130.0
+                        ],
+                        "y": [
+                            -130.0,
+                            130.0
+                        ],
+                        "z": [
+                            -345.0,
+                            -271.0
+                        ]
+                    },
+                    "subgoal_reach_radius": 5.0,
+                    "use_risk_interrupt": true,
+                    "risk_clearance": 25.0,
+                    "risk_ttc": 8.0,
+                    "risk_min_hold": 3
+                },
+                "high_mode": "fixed0",
+                "low_mode": "sample",
+                "max_abs_option0_obs_diff": 0.0
+            },
+            "summary": {
+                "n_episodes": 400,
+                "safe_success": 354,
+                "safe_success_rate": 0.885,
+                "safe_success_ci95": [
+                    0.8500077446624668,
+                    0.9126675220757792
+                ],
+                "collision_rate": 0.1075,
+                "timeout_rate": 0.0075,
+                "out_of_workspace_rate": 0.0,
+                "terminal_reason_counts": {
+                    "safe_success": 354,
+                    "obstacle_collision": 43,
+                    "timeout": 3
+                },
+                "mean_steps_success": 70.88418079096046,
+                "mean_return": -5.833271459681766,
+                "danger_rate": 0.1075,
+                "mean_min_clearance": 5.762811255455017,
+                "mean_frac_option0": 1.0,
+                "detour_or_retreat_episode_rate": 0.0,
+                "option_usage_share": {
+                    "direct": 1.0,
+                    "detour_1": 0.0,
+                    "detour_2": 0.0,
+                    "detour_3": 0.0,
+                    "detour_4": 0.0,
+                    "detour_5": 0.0,
+                    "detour_6": 0.0,
+                    "detour_7": 0.0,
+                    "detour_8": 0.0,
+                    "retreat": 0.0
+                },
+                "by_level": {
+                    "guard": {
+                        "n": 201,
+                        "safe_success_rate": 0.9552238805970149,
+                        "safe_success_ci95": [
+                            0.9171059319591222,
+                            0.976267289105349
+                        ],
+                        "collision_rate": 0.03980099502487562,
+                        "timeout_rate": 0.004975124378109453,
+                        "mean_steps_success": 62.953125
+                    },
+                    "guard_hold": {
+                        "n": 199,
+                        "safe_success_rate": 0.8140703517587939,
+                        "safe_success_ci95": [
+                            0.7542522517615481,
+                            0.8619921478093485
+                        ],
+                        "collision_rate": 0.17587939698492464,
+                        "timeout_rate": 0.010050251256281407,
+                        "mean_steps_success": 80.28395061728395
+                    }
+                },
+                "failed_episodes": [
+                    {
+                        "episode": 8,
+                        "seed": 20261128,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 111
+                    },
+                    {
+                        "episode": 17,
+                        "seed": 20261137,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 46
+                    },
+                    {
+                        "episode": 31,
+                        "seed": 20261151,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 94
+                    },
+                    {
+                        "episode": 34,
+                        "seed": 20261154,
+                        "level": "guard",
+                        "terminal_reason": "timeout",
+                        "steps": 250
+                    },
+                    {
+                        "episode": 35,
+                        "seed": 20261155,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 90
+                    },
+                    {
+                        "episode": 38,
+                        "seed": 20261158,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 84
+                    },
+                    {
+                        "episode": 46,
+                        "seed": 20261166,
+                        "level": "guard_hold",
+                        "terminal_reason": "timeout",
+                        "steps": 250
+                    },
+                    {
+                        "episode": 47,
+                        "seed": 20261167,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 76
+                    },
+                    {
+                        "episode": 53,
+                        "seed": 20261173,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 43
+                    },
+                    {
+                        "episode": 70,
+                        "seed": 20261190,
+                        "level": "guard_hold",
+                        "terminal_reason": "timeout",
+                        "steps": 250
+                    },
+                    {
+                        "episode": 74,
+                        "seed": 20261194,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 91
+                    },
+                    {
+                        "episode": 75,
+                        "seed": 20261195,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 51
+                    },
+                    {
+                        "episode": 84,
+                        "seed": 20261204,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 180
+                    },
+                    {
+                        "episode": 88,
+                        "seed": 20261208,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 51
+                    },
+                    {
+                        "episode": 106,
+                        "seed": 20261226,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 154
+                    },
+                    {
+                        "episode": 113,
+                        "seed": 20261233,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 95
+                    },
+                    {
+                        "episode": 126,
+                        "seed": 20261246,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 45
+                    },
+                    {
+                        "episode": 131,
+                        "seed": 20261251,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 46
+                    },
+                    {
+                        "episode": 161,
+                        "seed": 20261281,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 64
+                    },
+                    {
+                        "episode": 162,
+                        "seed": 20261282,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 49
+                    },
+                    {
+                        "episode": 163,
+                        "seed": 20261283,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 48
+                    },
+                    {
+                        "episode": 167,
+                        "seed": 20261287,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 66
+                    },
+                    {
+                        "episode": 180,
+                        "seed": 20261300,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 55
+                    },
+                    {
+                        "episode": 185,
+                        "seed": 20261305,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 54
+                    },
+                    {
+                        "episode": 193,
+                        "seed": 20261313,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 50
+                    },
+                    {
+                        "episode": 232,
+                        "seed": 20261352,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 58
+                    },
+                    {
+                        "episode": 248,
+                        "seed": 20261368,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 232
+                    },
+                    {
+                        "episode": 261,
+                        "seed": 20261381,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 55
+                    },
+                    {
+                        "episode": 270,
+                        "seed": 20261390,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 76
+                    },
+                    {
+                        "episode": 275,
+                        "seed": 20261395,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 75
+                    },
+                    {
+                        "episode": 293,
+                        "seed": 20261413,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 70
+                    },
+                    {
+                        "episode": 294,
+                        "seed": 20261414,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 55
+                    },
+                    {
+                        "episode": 295,
+                        "seed": 20261415,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 139
+                    },
+                    {
+                        "episode": 296,
+                        "seed": 20261416,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 81
+                    },
+                    {
+                        "episode": 309,
+                        "seed": 20261429,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 100
+                    },
+                    {
+                        "episode": 312,
+                        "seed": 20261432,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 46
+                    },
+                    {
+                        "episode": 318,
+                        "seed": 20261438,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 46
+                    },
+                    {
+                        "episode": 323,
+                        "seed": 20261443,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 43
+                    },
+                    {
+                        "episode": 330,
+                        "seed": 20261450,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 77
+                    },
+                    {
+                        "episode": 344,
+                        "seed": 20261464,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 55
+                    },
+                    {
+                        "episode": 354,
+                        "seed": 20261474,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 61
+                    },
+                    {
+                        "episode": 364,
+                        "seed": 20261484,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 160
+                    },
+                    {
+                        "episode": 368,
+                        "seed": 20261488,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 67
+                    },
+                    {
+                        "episode": 385,
+                        "seed": 20261505,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 55
+                    },
+                    {
+                        "episode": 386,
+                        "seed": 20261506,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 126
+                    },
+                    {
+                        "episode": 393,
+                        "seed": 20261513,
+                        "level": "guard_hold",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 35
+                    }
+                ]
+            }
+        }
+    },
+    "paired_vs_baseline": {},
+    "episodes_with_any_failure": [
+        8,
+        17,
+        31,
+        34,
+        35,
+        38,
+        46,
+        47,
+        53,
+        70,
+        74,
+        75,
+        84,
+        88,
+        106,
+        113,
+        126,
+        131,
+        161,
+        162,
+        163,
+        167,
+        180,
+        185,
+        193,
+        232,
+        248,
+        261,
+        270,
+        275,
+        293,
+        294,
+        295,
+        296,
+        309,
+        312,
+        318,
+        323,
+        330,
+        344,
+        354,
+        364,
+        368,
+        385,
+        386,
+        393
+    ],
+    "level_probs": {
+        "guard": 0.5,
+        "guard_hold": 0.5
+    },
+    "interrupted": false,
+    "execution_time_sec": 502.74443793296814
+}

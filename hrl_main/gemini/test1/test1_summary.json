@@ -1,0 +1,919 @@
+{
+    "test_settings": {
+        "test_id": "1",
+        "models": [
+            {
+                "name": "hrl5_best",
+                "type": "hrl",
+                "file": "5_hrl_best.pth"
+            },
+            {
+                "name": "hrl5_best_low_only",
+                "type": "hrl_low_only",
+                "file": "5_hrl_best.pth"
+            },
+            {
+                "name": "flat26",
+                "type": "flat",
+                "file": "26"
+            }
+        ],
+        "n_episodes": 500,
+        "seed": 20261120,
+        "high_mode": "sample",
+        "low_mode": "sample",
+        "level_probs": null,
+        "replay_episodes": null,
+        "plot_failures": 10,
+        "save_trajectories": "failures",
+        "device": "auto",
+        "use_mock_robot": false,
+        "script_dir": null
+    },
+    "episodes_tested": 500,
+    "baseline": "hrl5_best",
+    "models": {
+        "hrl5_best": {
+            "info": {
+                "type": "hrl",
+                "path": "C:\\19039\\Desktop\\训练代码\\Delta\\PPO\\hrl_main\\saved_models\\5_hrl_best.pth",
+                "note": "分层模型：高层选子目标，低层执行",
+                "saved_at_episode": 4000,
+                "saved_eval_safe_success_rate": 1.0,
+                "hrl_config_used": {
+                    "option_max_steps": 10,
+                    "step_displacement": 3.453,
+                    "subgoal_bounds": {
+                        "x": [
+                            -130.0,
+                            130.0
+                        ],
+                        "y": [
+                            -130.0,
+                            130.0
+                        ],
+                        "z": [
+                            -345.0,
+                            -271.0
+                        ]
+                    },
+                    "subgoal_reach_radius": 5.0,
+                    "use_risk_interrupt": true,
+                    "risk_clearance": 25.0,
+                    "risk_ttc": 8.0,
+                    "risk_min_hold": 3
+                },
+                "high_mode": "policy",
+                "low_mode": "sample",
+                "max_abs_option0_obs_diff": 0.0
+            },
+            "summary": {
+                "n_episodes": 500,
+                "safe_success": 495,
+                "safe_success_rate": 0.99,
+                "safe_success_ci95": [
+                    0.976806564621235,
+                    0.9957213092184797
+                ],
+                "collision_rate": 0.01,
+                "timeout_rate": 0.0,
+                "out_of_workspace_rate": 0.0,
+                "terminal_reason_counts": {
+                    "safe_success": 495,
+                    "obstacle_collision": 5
+                },
+                "mean_steps_success": 51.14949494949495,
+                "mean_return": 32.526857942090615,
+                "danger_rate": 0.01,
+                "mean_min_clearance": 19.947366933822632,
+                "mean_frac_option0": 0.9767694805194805,
+                "detour_or_retreat_episode_rate": 0.142,
+                "option_usage_share": {
+                    "direct": 0.9756790903348074,
+                    "detour_1": 0.002842703727100442,
+                    "detour_2": 0.003790271636133923,
+                    "detour_3": 0.007264687302590019,
+                    "detour_4": 0.0012634238787113076,
+                    "detour_5": 0.0009475679090334807,
+                    "detour_6": 0.0015792798483891346,
+                    "detour_7": 0.0015792798483891346,
+                    "detour_8": 0.0022109917877447885,
+                    "retreat": 0.002842703727100442
+                },
+                "by_level": {
+                    "easy": {
+                        "n": 50,
+                        "safe_success_rate": 1.0,
+                        "safe_success_ci95": [
+                            0.9286499658256813,
+                            1.0
+                        ],
+                        "collision_rate": 0.0,
+                        "timeout_rate": 0.0,
+                        "mean_steps_success": 44.34
+                    },
+                    "medium": {
+                        "n": 77,
+                        "safe_success_rate": 1.0,
+                        "safe_success_ci95": [
+                            0.9524799113327793,
+                            1.0
+                        ],
+                        "collision_rate": 0.0,
+                        "timeout_rate": 0.0,
+                        "mean_steps_success": 49.298701298701296
+                    },
+                    "hard": {
+                        "n": 123,
+                        "safe_success_rate": 1.0,
+                        "safe_success_ci95": [
+                            0.9697134063272616,
+                            0.9999999999999999
+                        ],
+                        "collision_rate": 0.0,
+                        "timeout_rate": 0.0,
+                        "mean_steps_success": 47.853658536585364
+                    },
+                    "cross": {
+                        "n": 124,
+                        "safe_success_rate": 0.9919354838709677,
+                        "safe_success_ci95": [
+                            0.9557309233977271,
+                            0.9985750302198744
+                        ],
+                        "collision_rate": 0.008064516129032258,
+                        "timeout_rate": 0.0,
+                        "mean_steps_success": 48.0650406504065
+                    },
+                    "guard": {
+                        "n": 126,
+                        "safe_success_rate": 0.9682539682539683,
+                        "safe_success_ci95": [
+                            0.9212127232522516,
+                            0.9875869218537854
+                        ],
+                        "collision_rate": 0.031746031746031744,
+                        "timeout_rate": 0.0,
+                        "mean_steps_success": 61.540983606557376
+                    }
+                },
+                "failed_episodes": [
+                    {
+                        "episode": 300,
+                        "seed": 20261420,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 51
+                    },
+                    {
+                        "episode": 316,
+                        "seed": 20261436,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 59
+                    },
+                    {
+                        "episode": 364,
+                        "seed": 20261484,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 67
+                    },
+                    {
+                        "episode": 437,
+                        "seed": 20261557,
+                        "level": "cross",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 28
+                    },
+                    {
+                        "episode": 481,
+                        "seed": 20261601,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 44
+                    }
+                ]
+            }
+        },
+        "hrl5_best_low_only": {
+            "info": {
+                "type": "hrl_low_only",
+                "path": "C:\\19039\\Desktop\\训练代码\\Delta\\PPO\\hrl_main\\saved_models\\5_hrl_best.pth",
+                "note": "只用分层模型的低层；高层固定选直达",
+                "saved_at_episode": 4000,
+                "saved_eval_safe_success_rate": 1.0,
+                "hrl_config_used": {
+                    "option_max_steps": 10,
+                    "step_displacement": 3.453,
+                    "subgoal_bounds": {
+                        "x": [
+                            -130.0,
+                            130.0
+                        ],
+                        "y": [
+                            -130.0,
+                            130.0
+                        ],
+                        "z": [
+                            -345.0,
+                            -271.0
+                        ]
+                    },
+                    "subgoal_reach_radius": 5.0,
+                    "use_risk_interrupt": true,
+                    "risk_clearance": 25.0,
+                    "risk_ttc": 8.0,
+                    "risk_min_hold": 3
+                },
+                "high_mode": "fixed0",
+                "low_mode": "sample",
+                "max_abs_option0_obs_diff": 0.0
+            },
+            "summary": {
+                "n_episodes": 500,
+                "safe_success": 495,
+                "safe_success_rate": 0.99,
+                "safe_success_ci95": [
+                    0.976806564621235,
+                    0.9957213092184797
+                ],
+                "collision_rate": 0.01,
+                "timeout_rate": 0.0,
+                "out_of_workspace_rate": 0.0,
+                "terminal_reason_counts": {
+                    "safe_success": 495,
+                    "obstacle_collision": 5
+                },
+                "mean_steps_success": 50.87474747474747,
+                "mean_return": 32.9225352273236,
+                "danger_rate": 0.01,
+                "mean_min_clearance": 20.13989415168762,
+                "mean_frac_option0": 1.0,
+                "detour_or_retreat_episode_rate": 0.0,
+                "option_usage_share": {
+                    "direct": 1.0,
+                    "detour_1": 0.0,
+                    "detour_2": 0.0,
+                    "detour_3": 0.0,
+                    "detour_4": 0.0,
+                    "detour_5": 0.0,
+                    "detour_6": 0.0,
+                    "detour_7": 0.0,
+                    "detour_8": 0.0,
+                    "retreat": 0.0
+                },
+                "by_level": {
+                    "easy": {
+                        "n": 50,
+                        "safe_success_rate": 1.0,
+                        "safe_success_ci95": [
+                            0.9286499658256813,
+                            1.0
+                        ],
+                        "collision_rate": 0.0,
+                        "timeout_rate": 0.0,
+                        "mean_steps_success": 44.24
+                    },
+                    "medium": {
+                        "n": 77,
+                        "safe_success_rate": 1.0,
+                        "safe_success_ci95": [
+                            0.9524799113327793,
+                            1.0
+                        ],
+                        "collision_rate": 0.0,
+                        "timeout_rate": 0.0,
+                        "mean_steps_success": 49.42857142857143
+                    },
+                    "hard": {
+                        "n": 123,
+                        "safe_success_rate": 1.0,
+                        "safe_success_ci95": [
+                            0.9697134063272616,
+                            0.9999999999999999
+                        ],
+                        "collision_rate": 0.0,
+                        "timeout_rate": 0.0,
+                        "mean_steps_success": 47.39837398373984
+                    },
+                    "cross": {
+                        "n": 124,
+                        "safe_success_rate": 0.9919354838709677,
+                        "safe_success_ci95": [
+                            0.9557309233977271,
+                            0.9985750302198744
+                        ],
+                        "collision_rate": 0.008064516129032258,
+                        "timeout_rate": 0.0,
+                        "mean_steps_success": 48.13008130081301
+                    },
+                    "guard": {
+                        "n": 126,
+                        "safe_success_rate": 0.9682539682539683,
+                        "safe_success_ci95": [
+                            0.9212127232522516,
+                            0.9875869218537854
+                        ],
+                        "collision_rate": 0.031746031746031744,
+                        "timeout_rate": 0.0,
+                        "mean_steps_success": 60.778688524590166
+                    }
+                },
+                "failed_episodes": [
+                    {
+                        "episode": 60,
+                        "seed": 20261180,
+                        "level": "cross",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 31
+                    },
+                    {
+                        "episode": 300,
+                        "seed": 20261420,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 48
+                    },
+                    {
+                        "episode": 319,
+                        "seed": 20261439,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 48
+                    },
+                    {
+                        "episode": 430,
+                        "seed": 20261550,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 36
+                    },
+                    {
+                        "episode": 481,
+                        "seed": 20261601,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 42
+                    }
+                ]
+            }
+        },
+        "flat26": {
+            "info": {
+                "type": "flat",
+                "path": "C:\\19039\\Desktop\\训练代码\\Delta\\PPO\\ppo_main_26\\saved_models\\26_checkpoint.pth",
+                "note": "扁平 PPO 的 actor；高层固定选直达（此时低层输入与扁平 PPO 完全相同）",
+                "hrl_config_used": {
+                    "option_max_steps": 10,
+                    "step_displacement": 3.453,
+                    "subgoal_bounds": {
+                        "x": [
+                            -130.0,
+                            130.0
+                        ],
+                        "y": [
+                            -130.0,
+                            130.0
+                        ],
+                        "z": [
+                            -345.0,
+                            -271.0
+                        ]
+                    },
+                    "subgoal_reach_radius": 5.0,
+                    "use_risk_interrupt": true,
+                    "risk_clearance": 25.0,
+                    "risk_ttc": 8.0,
+                    "risk_min_hold": 3
+                },
+                "high_mode": "fixed0",
+                "low_mode": "sample",
+                "max_abs_option0_obs_diff": 0.0
+            },
+            "summary": {
+                "n_episodes": 500,
+                "safe_success": 458,
+                "safe_success_rate": 0.916,
+                "safe_success_ci95": [
+                    0.8884001169044927,
+                    0.9372562004777957
+                ],
+                "collision_rate": 0.084,
+                "timeout_rate": 0.0,
+                "out_of_workspace_rate": 0.0,
+                "terminal_reason_counts": {
+                    "safe_success": 458,
+                    "obstacle_collision": 42
+                },
+                "mean_steps_success": 46.93231441048035,
+                "mean_return": 23.791881738028227,
+                "danger_rate": 0.084,
+                "mean_min_clearance": 16.047856618881227,
+                "mean_frac_option0": 1.0,
+                "detour_or_retreat_episode_rate": 0.0,
+                "option_usage_share": {
+                    "direct": 1.0,
+                    "detour_1": 0.0,
+                    "detour_2": 0.0,
+                    "detour_3": 0.0,
+                    "detour_4": 0.0,
+                    "detour_5": 0.0,
+                    "detour_6": 0.0,
+                    "detour_7": 0.0,
+                    "detour_8": 0.0,
+                    "retreat": 0.0
+                },
+                "by_level": {
+                    "easy": {
+                        "n": 50,
+                        "safe_success_rate": 0.98,
+                        "safe_success_ci95": [
+                            0.8950431352816304,
+                            0.9964608319110235
+                        ],
+                        "collision_rate": 0.02,
+                        "timeout_rate": 0.0,
+                        "mean_steps_success": 43.06122448979592
+                    },
+                    "medium": {
+                        "n": 77,
+                        "safe_success_rate": 1.0,
+                        "safe_success_ci95": [
+                            0.9524799113327793,
+                            1.0
+                        ],
+                        "collision_rate": 0.0,
+                        "timeout_rate": 0.0,
+                        "mean_steps_success": 47.09090909090909
+                    },
+                    "hard": {
+                        "n": 123,
+                        "safe_success_rate": 0.991869918699187,
+                        "safe_success_ci95": [
+                            0.9553822752365938,
+                            0.99856343342681
+                        ],
+                        "collision_rate": 0.008130081300813009,
+                        "timeout_rate": 0.0,
+                        "mean_steps_success": 45.32786885245902
+                    },
+                    "cross": {
+                        "n": 124,
+                        "safe_success_rate": 0.9516129032258065,
+                        "safe_success_ci95": [
+                            0.8984462598030093,
+                            0.9776378943377398
+                        ],
+                        "collision_rate": 0.04838709677419355,
+                        "timeout_rate": 0.0,
+                        "mean_steps_success": 45.99152542372882
+                    },
+                    "guard": {
+                        "n": 126,
+                        "safe_success_rate": 0.7301587301587301,
+                        "safe_success_ci95": [
+                            0.646695476810197,
+                            0.8000026538351431
+                        ],
+                        "collision_rate": 0.2698412698412698,
+                        "timeout_rate": 0.0,
+                        "mean_steps_success": 52.19565217391305
+                    }
+                },
+                "failed_episodes": [
+                    {
+                        "episode": 7,
+                        "seed": 20261127,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 42
+                    },
+                    {
+                        "episode": 8,
+                        "seed": 20261128,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 45
+                    },
+                    {
+                        "episode": 29,
+                        "seed": 20261149,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 34
+                    },
+                    {
+                        "episode": 42,
+                        "seed": 20261162,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 63
+                    },
+                    {
+                        "episode": 44,
+                        "seed": 20261164,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 44
+                    },
+                    {
+                        "episode": 56,
+                        "seed": 20261176,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 38
+                    },
+                    {
+                        "episode": 60,
+                        "seed": 20261180,
+                        "level": "cross",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 28
+                    },
+                    {
+                        "episode": 62,
+                        "seed": 20261182,
+                        "level": "cross",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 35
+                    },
+                    {
+                        "episode": 70,
+                        "seed": 20261190,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 67
+                    },
+                    {
+                        "episode": 75,
+                        "seed": 20261195,
+                        "level": "cross",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 24
+                    },
+                    {
+                        "episode": 92,
+                        "seed": 20261212,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 57
+                    },
+                    {
+                        "episode": 120,
+                        "seed": 20261240,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 42
+                    },
+                    {
+                        "episode": 126,
+                        "seed": 20261246,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 36
+                    },
+                    {
+                        "episode": 129,
+                        "seed": 20261249,
+                        "level": "cross",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 26
+                    },
+                    {
+                        "episode": 131,
+                        "seed": 20261251,
+                        "level": "cross",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 26
+                    },
+                    {
+                        "episode": 161,
+                        "seed": 20261281,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 52
+                    },
+                    {
+                        "episode": 164,
+                        "seed": 20261284,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 35
+                    },
+                    {
+                        "episode": 168,
+                        "seed": 20261288,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 57
+                    },
+                    {
+                        "episode": 175,
+                        "seed": 20261295,
+                        "level": "hard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 41
+                    },
+                    {
+                        "episode": 179,
+                        "seed": 20261299,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 67
+                    },
+                    {
+                        "episode": 203,
+                        "seed": 20261323,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 61
+                    },
+                    {
+                        "episode": 207,
+                        "seed": 20261327,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 33
+                    },
+                    {
+                        "episode": 222,
+                        "seed": 20261342,
+                        "level": "cross",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 31
+                    },
+                    {
+                        "episode": 232,
+                        "seed": 20261352,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 61
+                    },
+                    {
+                        "episode": 260,
+                        "seed": 20261380,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 46
+                    },
+                    {
+                        "episode": 261,
+                        "seed": 20261381,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 42
+                    },
+                    {
+                        "episode": 262,
+                        "seed": 20261382,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 54
+                    },
+                    {
+                        "episode": 272,
+                        "seed": 20261392,
+                        "level": "easy",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 59
+                    },
+                    {
+                        "episode": 289,
+                        "seed": 20261409,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 51
+                    },
+                    {
+                        "episode": 301,
+                        "seed": 20261421,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 51
+                    },
+                    {
+                        "episode": 309,
+                        "seed": 20261429,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 58
+                    },
+                    {
+                        "episode": 318,
+                        "seed": 20261438,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 25
+                    },
+                    {
+                        "episode": 327,
+                        "seed": 20261447,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 46
+                    },
+                    {
+                        "episode": 330,
+                        "seed": 20261450,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 53
+                    },
+                    {
+                        "episode": 334,
+                        "seed": 20261454,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 36
+                    },
+                    {
+                        "episode": 364,
+                        "seed": 20261484,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 61
+                    },
+                    {
+                        "episode": 391,
+                        "seed": 20261511,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 60
+                    },
+                    {
+                        "episode": 406,
+                        "seed": 20261526,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 47
+                    },
+                    {
+                        "episode": 421,
+                        "seed": 20261541,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 38
+                    },
+                    {
+                        "episode": 430,
+                        "seed": 20261550,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 32
+                    },
+                    {
+                        "episode": 468,
+                        "seed": 20261588,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 30
+                    },
+                    {
+                        "episode": 481,
+                        "seed": 20261601,
+                        "level": "guard",
+                        "terminal_reason": "obstacle_collision",
+                        "steps": 33
+                    }
+                ]
+            }
+        }
+    },
+    "paired_vs_baseline": {
+        "hrl5_best_low_only": {
+            "n_common": 500,
+            "both_success": 492,
+            "only_baseline_success": 3,
+            "only_this_success": 3,
+            "both_fail": 2,
+            "success_rate_diff": 0.0,
+            "mcnemar_p": 1.0,
+            "scenario_mismatch": 0,
+            "only_baseline_success_episodes": [
+                60,
+                319,
+                430
+            ],
+            "only_this_success_episodes": [
+                316,
+                364,
+                437
+            ]
+        },
+        "flat26": {
+            "n_common": 500,
+            "both_success": 455,
+            "only_baseline_success": 40,
+            "only_this_success": 3,
+            "both_fail": 2,
+            "success_rate_diff": -0.074,
+            "mcnemar_p": 3.0213413992896676e-09,
+            "scenario_mismatch": 0,
+            "only_baseline_success_episodes": [
+                7,
+                8,
+                29,
+                42,
+                44,
+                56,
+                60,
+                62,
+                70,
+                75,
+                92,
+                120,
+                126,
+                129,
+                131,
+                161,
+                164,
+                168,
+                175,
+                179,
+                203,
+                207,
+                222,
+                232,
+                260,
+                261,
+                262,
+                272,
+                289,
+                301,
+                309,
+                318,
+                327,
+                330,
+                334,
+                391,
+                406,
+                421,
+                430,
+                468
+            ],
+            "only_this_success_episodes": [
+                300,
+                316,
+                437
+            ]
+        }
+    },
+    "episodes_with_any_failure": [
+        7,
+        8,
+        29,
+        42,
+        44,
+        56,
+        60,
+        62,
+        70,
+        75,
+        92,
+        120,
+        126,
+        129,
+        131,
+        161,
+        164,
+        168,
+        175,
+        179,
+        203,
+        207,
+        222,
+        232,
+        260,
+        261,
+        262,
+        272,
+        289,
+        300,
+        301,
+        309,
+        316,
+        318,
+        319,
+        327,
+        330,
+        334,
+        364,
+        391,
+        406,
+        421,
+        430,
+        437,
+        468,
+        481
+    ],
+    "level_probs": {
+        "easy": 0.1,
+        "medium": 0.15,
+        "hard": 0.25,
+        "cross": 0.25,
+        "guard": 0.25
+    },
+    "interrupted": false,
+    "execution_time_sec": 1270.4294321537018
+}

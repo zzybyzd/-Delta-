@@ -1,0 +1,137 @@
+{
+    "mode": "joint",
+    "resume_from": null,
+    "low_from_hrl": "C:\\19039\\Desktop\\训练代码\\Delta\\PPO\\hrl_main\\saved_models\\4_hrl_checkpoint.pth",
+    "total_episodes": 6000,
+    "safe_success_rate": 0.9625,
+    "collision_rate": 0.036833333333333336,
+    "danger_rate": 0.036833333333333336,
+    "mean_steps": 55.126333333333335,
+    "mean_return": 25.018789124290187,
+    "terminal_reason_counts": {
+        "obstacle_collision": 221,
+        "safe_success": 5775,
+        "timeout": 4
+    },
+    "option_usage_totals": {
+        "direct": 32351,
+        "detour_1": 1004,
+        "detour_2": 1522,
+        "detour_3": 2929,
+        "detour_4": 1239,
+        "detour_5": 957,
+        "detour_6": 1040,
+        "detour_7": 913,
+        "detour_8": 901,
+        "retreat": 948
+    },
+    "mean_frac_option0": 0.8066501296602376,
+    "mean_subgoal_reach_rate": 0.08972889745011016,
+    "mean_option_len": 7.819524512099329,
+    "risk_interrupts_total": 9458,
+    "step_displacement_stats": {
+        "n_steps": 330758,
+        "median_moving": 3.7518824817995884,
+        "mean_moving": 4.059232735700383,
+        "zero_step_ratio": 1.209343387008024e-05
+    },
+    "max_abs_option0_obs_diff": 0.0,
+    "high_update_count": 169,
+    "low_update_count": 160,
+    "eval_history": [
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.9,
+            "collision_rate": 0.095,
+            "mean_steps": 71.15,
+            "episode": 500
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.935,
+            "collision_rate": 0.065,
+            "mean_steps": 59.355,
+            "episode": 1000
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.975,
+            "collision_rate": 0.025,
+            "mean_steps": 54.77,
+            "episode": 1500
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.965,
+            "collision_rate": 0.035,
+            "mean_steps": 51.66,
+            "episode": 2000
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.975,
+            "collision_rate": 0.025,
+            "mean_steps": 52.74,
+            "episode": 2500
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.985,
+            "collision_rate": 0.015,
+            "mean_steps": 51.695,
+            "episode": 3000
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.995,
+            "collision_rate": 0.005,
+            "mean_steps": 50.245,
+            "episode": 3500
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 1.0,
+            "collision_rate": 0.0,
+            "mean_steps": 51.22,
+            "episode": 4000
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.99,
+            "collision_rate": 0.01,
+            "mean_steps": 52.295,
+            "episode": 4500
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.965,
+            "collision_rate": 0.035,
+            "mean_steps": 51.445,
+            "episode": 5000
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.99,
+            "collision_rate": 0.01,
+            "mean_steps": 49.495,
+            "episode": 5500
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.99,
+            "collision_rate": 0.01,
+            "mean_steps": 50.005,
+            "episode": 6000
+        }
+    ],
+    "best_eval_safe_success_rate": 1.0,
+    "checkpoint_path": "C:\\19039\\Desktop\\训练代码\\Delta\\PPO\\hrl_main\\saved_models\\5_hrl_checkpoint.pth",
+    "best_checkpoint_path": "C:\\19039\\Desktop\\训练代码\\Delta\\PPO\\hrl_main\\saved_models\\5_hrl_best.pth",
+    "load_notes": [
+        "低层 actor、critic、优化器来自分层模型 C:\\19039\\Desktop\\训练代码\\Delta\\PPO\\hrl_main\\saved_models\\4_hrl_checkpoint.pth",
+        "高层从零初始化"
+    ],
+    "training_finished_cleanly": true,
+    "training_interrupted": false,
+    "execution_time_sec": 7879.74650144577
+}

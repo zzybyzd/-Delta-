@@ -1,0 +1,277 @@
+{
+    "num_episodes": 10000,
+    "hidden_dim": 1024,
+    "gamma": 0.95,
+    "actor_lr": 0.0001,
+    "critic_lr": 0.0005,
+    "lmbda": 0.95,
+    "epochs": 3,
+    "eps": 0.2,
+    "up": 90,
+    "down": -10,
+    "episode_max_steps": 250,
+    "rollout_steps": 2048,
+    "entropy_coef": 0.01,
+    "state_dim": 15,
+    "action_dim": 26,
+    "entropy_config": {
+        "adaptive_entropy": true,
+        "entropy_coef_init": 0.01,
+        "entropy_coef_min": 0.0001,
+        "entropy_coef_max": 0.02,
+        "target_entropy_ratio": 0.4,
+        "target_entropy": 1.3032386152085929,
+        "entropy_adapt_lr": 0.02
+    },
+    "plot_name_prefix": "24",
+    "excel_file": "ppo_main_24.xlsx",
+    "save_model": true,
+    "output_dir": "C:\\19039\\Desktop\\大创\\训练代码\\Delta\\PPO\\ppo_main_24",
+    "config_path": "C:\\19039\\Desktop\\大创\\训练代码\\Delta\\PPO\\ppo_main_24\\24_config.json",
+    "success_record_path": "C:\\19039\\Desktop\\大创\\训练代码\\Delta\\PPO\\ppo_main_24\\24_success_record.json",
+    "episode_log_path": "C:\\19039\\Desktop\\大创\\训练代码\\Delta\\PPO\\ppo_main_24\\24_episode_log.xlsx",
+    "update_log_path": "C:\\19039\\Desktop\\大创\\训练代码\\Delta\\PPO\\ppo_main_24\\24_update_log.xlsx",
+    "excel_path": "C:\\19039\\Desktop\\大创\\训练代码\\Delta\\PPO\\ppo_main_24\\ppo_main_24.xlsx",
+    "raw_return_plot_path": "C:\\19039\\Desktop\\大创\\训练代码\\Delta\\PPO\\ppo_main_24\\24_raw_return.png",
+    "moving_avg_return_plot_path": "C:\\19039\\Desktop\\大创\\训练代码\\Delta\\PPO\\ppo_main_24\\24_moving_avg_return.png",
+    "model_save_dir": "C:\\19039\\Desktop\\大创\\训练代码\\Delta\\PPO\\ppo_main_24\\saved_models",
+    "experiment_config": {
+        "pretrained_exp_id": "23",
+        "current_exp_id": "24",
+        "plot_name_prefix": "24",
+        "excel_file": "ppo_main_24.xlsx",
+        "output_dir": "C:\\19039\\Desktop\\大创\\训练代码\\Delta\\PPO\\ppo_main_24"
+    },
+    "pretrained_config": {
+        "load_pretrained": true,
+        "pretrained_exp_id": "23",
+        "pretrained_source": "ppo_main_23",
+        "pretrained_checkpoint_name": "23_checkpoint.pth",
+        "pretrained_checkpoint_path": "C:\\19039\\Desktop\\大创\\训练代码\\Delta\\PPO\\ppo_main_23\\saved_models\\23_checkpoint.pth",
+        "pretrained_checkpoint_relpath": "..\\ppo_main_23\\saved_models\\23_checkpoint.pth",
+        "pretrained_load_actor": true,
+        "pretrained_load_critic": false,
+        "pretrained_load_optimizer": false,
+        "pretrained_checkpoint_exists": true,
+        "pretrained_note": "ppo_main_24 fine-tunes from ppo_main_23 actor only; critic and optimizer are reset."
+    },
+    "use_state_norm": true,
+    "state_norm_type": "angle_center_scale + target_relative_position_by_initial_distance",
+    "network_config": {
+        "actor_type": "1_hidden_layer_layernorm_tanh",
+        "critic_type": "2_hidden_layer_layernorm_tanh",
+        "critic_use_layernorm": true,
+        "critic_output_gain": 1.0,
+        "actor_output_gain": 0.01
+    },
+    "reward_config": {
+        "reward_progress_coef": 20.0,
+        "reward_distance_coef": 1.0,
+        "reward_step_penalty": 0.02,
+        "reward_success": 50.0,
+        "reward_fail": 30.0,
+        "success_radius": 5.0
+    },
+    "target_config": {
+        "randomize_target": true,
+        "target_base_pos": [
+            49.37,
+            -81.39,
+            -345.0
+        ],
+        "target_x_range": [
+            -100.0,
+            100.0
+        ],
+        "target_y_range": [
+            -100.0,
+            100.0
+        ],
+        "target_z_fixed": -345.0,
+        "target_keep_default_prob": 0.0
+    },
+    "obstacle_config": {
+        "use_dynamic_obstacle": true,
+        "keep_obstacle_state_dim": true,
+        "mask_obstacle_features": false,
+        "obstacle_base_pos": [
+            25.0,
+            -60.0,
+            -335.0
+        ],
+        "obstacle_amp": [
+            0.0,
+            35.0,
+            0.0
+        ],
+        "obstacle_period": 80,
+        "obstacle_radius": 8.0,
+        "obstacle_phase": 0.0,
+        "obstacle_dt": 1.0,
+        "obstacle_mode": "sin",
+        "ee_radius": 5.0,
+        "safety_margin": 3.0,
+        "obstacle_pos_scale": 100.0,
+        "obstacle_vel_scale": 10.0,
+        "ttc_max": 50.0,
+        "obstacle_collision_done": true,
+        "reward_obstacle_collision": 60.0,
+        "use_obstacle_near_penalty": true,
+        "obstacle_near_clearance": 18.0,
+        "obstacle_near_penalty_coef": 1.2,
+        "use_ttc_penalty": true,
+        "ttc_threshold": 12.0,
+        "ttc_penalty_coef": 0.8,
+        "obstacle_joint_penalty_coef": 0.8,
+        "reward_obstacle_safety_penalty_max": 3.0,
+        "use_risk_guidance_reward": true,
+        "risk_guidance_clearance": 40.0,
+        "risk_guidance_ttc": 18.0,
+        "risk_guidance_ee_vel_scale": 10.0,
+        "reward_obstacle_approach_coef": 1.2,
+        "reward_obstacle_escape_coef": 0.15,
+        "reward_clearance_recovery_coef": 2.5,
+        "reward_risk_progress_relax_coef": 0.7,
+        "reward_obstacle_guidance_clip_neg": 2.5,
+        "reward_obstacle_guidance_clip_pos": 0.8,
+        "randomize_obstacle_phase": true,
+        "obstacle_phase_mode": "mixture",
+        "fixed_phase": 0.0,
+        "fixed_phase_prob": 0.2,
+        "hard_phase_prob": 0.3,
+        "hard_phase_std": 0.25,
+        "randomize_obstacle_params": true,
+        "obstacle_param_curriculum_mode": "three_level",
+        "obstacle_param_curriculum_config": {
+            "easy_prob": 0.15,
+            "medium_prob": 0.4,
+            "hard_prob": 0.45,
+            "easy": {
+                "base_pos": [
+                    25.0,
+                    -60.0,
+                    -335.0
+                ],
+                "amp": [
+                    0.0,
+                    35.0,
+                    0.0
+                ],
+                "period": 80.0,
+                "workspace_bounds": {
+                    "x": [
+                        -180.0,
+                        180.0
+                    ],
+                    "y": [
+                        -180.0,
+                        180.0
+                    ],
+                    "z": [
+                        -345.0,
+                        -271.0
+                    ]
+                },
+                "boundary_margin": 2.0
+            },
+            "medium": {
+                "alpha_range": [
+                    0.4,
+                    0.78
+                ],
+                "offset_x_range": [
+                    -8.0,
+                    8.0
+                ],
+                "offset_y_range": [
+                    -10.0,
+                    10.0
+                ],
+                "offset_z_range": [
+                    -5.0,
+                    5.0
+                ],
+                "amp_x_range": [
+                    0.0,
+                    4.0
+                ],
+                "amp_y_range": [
+                    28.0,
+                    42.0
+                ],
+                "amp_z_range": [
+                    4.0,
+                    8.0
+                ],
+                "period_range": [
+                    55.0,
+                    85.0
+                ],
+                "workspace_bounds": {
+                    "x": [
+                        -180.0,
+                        180.0
+                    ],
+                    "y": [
+                        -180.0,
+                        180.0
+                    ],
+                    "z": [
+                        -345.0,
+                        -271.0
+                    ]
+                },
+                "boundary_margin": 2.0
+            },
+            "hard": {
+                "alpha_range": [
+                    0.3,
+                    0.82
+                ],
+                "offset_x_range": [
+                    -5.0,
+                    5.0
+                ],
+                "offset_y_range": [
+                    -7.0,
+                    7.0
+                ],
+                "offset_z_range": [
+                    -5.0,
+                    5.0
+                ],
+                "amp_x_range": [
+                    0.0,
+                    6.0
+                ],
+                "amp_y_range": [
+                    35.0,
+                    52.0
+                ],
+                "amp_z_range": [
+                    6.0,
+                    12.0
+                ],
+                "period_range": [
+                    45.0,
+                    75.0
+                ],
+                "workspace_bounds": {
+                    "x": [
+                        -180.0,
+                        180.0
+                    ],
+                    "y": [
+                        -180.0,
+                        180.0
+                    ],
+                    "z": [
+                        -345.0,
+                        -271.0
+                    ]
+                },
+                "boundary_margin": 2.0
+            }
+        }
+    }
+}

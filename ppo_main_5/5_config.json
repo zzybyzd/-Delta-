@@ -1,0 +1,25 @@
+{
+    "num_episodes": 2000,
+    "hidden_dim": 1024,
+    "gamma": 0.95,
+    "actor_lr": 0.0001,
+    "critic_lr": 0.0005,
+    "lmbda": 0.95,
+    "epochs": 3,
+    "eps": 0.2,
+    "up": 90,
+    "down": -10,
+    "episode_max_steps": 250,
+    "rollout_steps": 2048,
+    "entropy_coef": 0.01,
+    "plot_name_prefix": "5",
+    "excel_file": "DELTAreturn_PPO.xlsx",
+    "reward_config": {
+        "reward_progress_coef": 20.0,
+        "reward_distance_coef": 1.0,
+        "reward_step_penalty": 0.02,
+        "reward_success": 50.0,
+        "reward_fail": 30.0,
+        "success_radius": 5.0
+    }
+}

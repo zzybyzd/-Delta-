@@ -1,0 +1,110 @@
+{
+    "mode": "joint",
+    "resume_from": null,
+    "low_from_hrl": "C:\\19039\\Desktop\\训练代码\\Delta\\PPO\\hrl_main\\saved_models\\5_hrl_best.pth",
+    "total_episodes": 4045,
+    "safe_success_rate": 0.9367119901112485,
+    "collision_rate": 0.05067985166872682,
+    "danger_rate": 0.05067985166872682,
+    "mean_steps": 68.04400494437577,
+    "mean_return": 8.234346748867772,
+    "terminal_reason_counts": {
+        "obstacle_collision": 205,
+        "safe_success": 3789,
+        "timeout": 51
+    },
+    "option_usage_totals": {
+        "direct": 26428,
+        "detour_1": 1000,
+        "detour_2": 1119,
+        "detour_3": 1666,
+        "detour_4": 985,
+        "detour_5": 763,
+        "detour_6": 718,
+        "detour_7": 1308,
+        "detour_8": 1052,
+        "retreat": 413
+    },
+    "mean_frac_option0": 0.7727757292515711,
+    "mean_subgoal_reach_rate": 0.09221297426375703,
+    "mean_option_len": 7.869268424194861,
+    "risk_interrupts_total": 8424,
+    "step_displacement_stats": {
+        "n_steps": 275238,
+        "median_moving": 3.966940765285386,
+        "mean_moving": 4.44649170729065,
+        "zero_step_ratio": 2.1799315501493254e-05
+    },
+    "max_abs_option0_obs_diff": 0.0,
+    "high_update_count": 136,
+    "low_update_count": 0,
+    "eval_history": [
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.95,
+            "collision_rate": 0.05,
+            "mean_steps": 61.66,
+            "episode": 500
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.97,
+            "collision_rate": 0.02,
+            "mean_steps": 63.925,
+            "episode": 1000
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.96,
+            "collision_rate": 0.035,
+            "mean_steps": 68.66,
+            "episode": 1500
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.925,
+            "collision_rate": 0.07,
+            "mean_steps": 61.595,
+            "episode": 2000
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.94,
+            "collision_rate": 0.055,
+            "mean_steps": 65.13,
+            "episode": 2500
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.95,
+            "collision_rate": 0.045,
+            "mean_steps": 60.69,
+            "episode": 3000
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.955,
+            "collision_rate": 0.04,
+            "mean_steps": 62.335,
+            "episode": 3500
+        },
+        {
+            "eval_episodes": 200,
+            "safe_success_rate": 0.945,
+            "collision_rate": 0.05,
+            "mean_steps": 61.58,
+            "episode": 4000
+        }
+    ],
+    "best_eval_safe_success_rate": 0.97,
+    "checkpoint_path": "C:\\19039\\Desktop\\训练代码\\Delta\\PPO\\hrl_main\\saved_models\\6_hrl_checkpoint.pth",
+    "best_checkpoint_path": "C:\\19039\\Desktop\\训练代码\\Delta\\PPO\\hrl_main\\saved_models\\6_hrl_best.pth",
+    "load_notes": [
+        "低层 actor、critic、优化器来自分层模型 C:\\19039\\Desktop\\训练代码\\Delta\\PPO\\hrl_main\\saved_models\\5_hrl_best.pth",
+        "高层从零初始化",
+        "低层冻结：本次训练不更新低层"
+    ],
+    "training_finished_cleanly": false,
+    "training_interrupted": true,
+    "execution_time_sec": 6597.997376203537
+}

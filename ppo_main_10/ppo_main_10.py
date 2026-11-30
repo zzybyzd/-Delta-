@@ -1,0 +1,2463 @@
+# 1-把静态障碍物DQN改成PPO，指定生成图片名字，加入最大步数限制
+# 2-随时停止都可以生成图片文件
+# 3-隐去最大步数设定；新增def make_transition_dict，收集一定波次再更新；调大熵系数
+# 4-更改actor网络，让其更稳定，现在基本上完全随机了，走了很多步，熵总是最大
+#   熵参数改回0.01，重新加入max_step = 250
+#   累计轮次更新改为累计步数更新
+#   无障碍物到达终点，不是很收敛
+# 5-更改奖励函数，成功训练出效果还不错的无障碍物到达终点，收敛
+#    # 1. 距离进展奖励：靠近目标为正，远离目标为负
+#    progress = (self.prev_de - de) / de0_safe
+#    reward_progress = self.reward_progress_coef * progress
+#    # 2. 当前距离惩罚：越远越差
+#    reward_distance = -self.reward_distance_coef * (de / de0_safe)
+#    # 3. 每步小惩罚：鼓励更短路径
+#    reward_step = -self.reward_step_penalty
+#    reward = reward_progress + reward_distance + reward_step
+#    done = False
+#    # 4. 成功奖励：中等尺度，不要再用100000
+#    success = de <= self.success_radius
+#    if success:
+#        reward += self.reward_success
+#        done = True
+#    # 5. 安全边界惩罚
+#    out_of_workspace = (
+#            z < -386 or
+#            x < -180 or x > 180 or
+#            y < -180 or y > 180
+#    )
+#    if out_of_workspace:
+#        reward -= self.reward_fail
+#        done = True
+# 6-达到timeout终止项目，但不直接截断价值，同时确保advantage不继续连到新episode
+#   即timeout结束，critic 仍然可以看 next_state 的价值，但advantage不继续连到新episode
+#   作用不大
+# 7-状态归一化，取得巨大成功！
+#   网络需要知道的是智能体距离目标点有多远，偏差方向是什么
+#   学得更快，成功率更高，训练更稳定
+# 8-明确累计轮次和更新轮次
+#   更改critic网络，加入规范层以及tanh层,统一两个网络初始化，有效降低critic_loss，其余效果小幅提升
+# 9-entropy_coef 自适应调节
+#   增加 approx_kl、clip_fraction、entropy_coef 日志
+#   效果略有提升，非常小，同时可以看出ppo动作更新保守，很少截断
+#   如果后续任务复杂可以调整：actor_lr = 2e-4,epochs = 4
+# 10-一些测试，动态障碍物函数加入，一条直线上的sin，固定中心，有振幅在y轴上
+#    碰撞检测雏形
+#    状态输入从六维改到15维，加入智能体与障碍物相对三维位置、速度，中心距离，接近速度，ttc
+#    完整接入项目，加入碰撞惩罚-40，碰撞时成功不计为成功
+#    小成
+#
+#
+#
+
+
+import random
+from tqdm import tqdm
+import torch
+import torch.nn.functional as F
+import torch.nn as nn
+from torch.distributions import Categorical
+import matplotlib.pyplot as plt
+import time
+import numpy as np
+import socket
+import math
+import pandas as pd
+import json
+
+
+
+class DynamicSphereObstacle:
+    def __init__(
+        self,
+        base_pos,
+        amp,
+        period,
+        radius,
+        phase=0.0,
+        dt=1.0,
+        mode="sin"
+    ):
+        """
+        动态球形障碍物。
+
+        参数说明：
+        base_pos:
+            障碍物运动中心位置 [x, y, z]。
+            可以理解为障碍物围绕哪个中心点来回运动。
+
+        amp:
+            三个方向的运动幅值 [amp_x, amp_y, amp_z]。
+            例如 [0, 35, 0] 表示只在 y 方向来回摆动，最大偏离中心 35。
+
+        period:
+            运动周期，单位先理解为环境 step 数。
+            例如 period=80 表示 80 个 step 完成一次完整往复周期。
+
+        radius:
+            障碍物球半径。
+            以后碰撞检测会用到。
+
+        phase:
+            初始相位。
+            phase=0 表示每次从固定位置开始。
+            后面可以随机 phase，让障碍物每轮从不同位置开始。
+
+        dt:
+            每个环境 step 对应的时间间隔。
+            第一版用 1.0 即可。
+
+        mode:
+            运动模式。
+            第一版只支持 "sin"，即正弦往复运动。
+        """
+        self.base_pos = np.array(base_pos, dtype=np.float32)
+        self.amp = np.array(amp, dtype=np.float32)
+        self.period = period
+        self.radius = radius
+        self.phase = phase
+        self.dt = dt
+        self.mode = mode
+
+        # 角速度 omega = 2π / 周期
+        self.omega = 2.0 * math.pi / max(period, 1e-6)
+
+    def state(self, step_count):
+        """
+        输入：
+            step_count: 当前环境步数
+
+        输出：
+            pos: 当前障碍物中心位置 [x, y, z]
+            vel: 当前障碍物中心速度 [vx, vy, vz]
+        """
+        t = step_count * self.dt
+
+        if self.mode == "sin":
+            angle = self.omega * t + self.phase
+
+            # 位置公式：base_pos + amp * sin(angle)
+            pos = self.base_pos + self.amp * np.sin(angle)
+
+            # 速度是位置对时间的导数：
+            # d/dt [amp * sin(omega*t + phase)]
+            # = amp * omega * cos(omega*t + phase)
+            vel = self.amp * self.omega * np.cos(angle)
+
+            return pos.astype(np.float32), vel.astype(np.float32)
+
+        raise ValueError(f"未知障碍物运动模式: {self.mode}")
+
+
+# def test_dynamic_obstacle():
+#     """
+#     单独测试动态障碍物运动是否正常。
+#     暂时不接入 DeltaEnv，不影响 PPO 训练。
+#     """
+#     obstacle = DynamicSphereObstacle(
+#         base_pos=[25.0, -60.0, -345.0],
+#         amp=[0.0, 35.0, 0.0],
+#         period=80,
+#         radius=8.0,
+#         phase=0.0,
+#         dt=1.0,
+#         mode="sin"
+#     )
+#
+#     print("===== 动态障碍物测试 =====")
+#     for step in [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]:
+#         pos, vel = obstacle.state(step)
+#         print(
+#             f"step={step:3d} | "
+#             f"pos=({pos[0]:8.3f}, {pos[1]:8.3f}, {pos[2]:8.3f}) | "
+#             f"vel=({vel[0]:8.3f}, {vel[1]:8.3f}, {vel[2]:8.3f})"
+#         )
+
+
+# def test_agent_start_position_with_obstacle():
+#     """
+#     同时测试智能体起点、目标点、动态障碍物初始位置。
+#     """
+#     n0 = 0
+#     n1 = 0
+#     n2 = 0
+#
+#     x, z, y = robot(n0, n1, n2)
+#     ee_pos = np.array([x, y, z], dtype=np.float32)
+#
+#     xd = 49.37
+#     yd = -81.39
+#     zd = -345.0
+#     goal_pos = np.array([xd, yd, zd], dtype=np.float32)
+#
+#     obstacle = DynamicSphereObstacle(
+#         base_pos=[25.0, -60.0, -345.0],
+#         amp=[0.0, 35.0, 0.0],
+#         period=80,
+#         radius=8.0,
+#         phase=0.0,
+#         dt=1.0,
+#         mode="sin"
+#     )
+#
+#     obs_pos, obs_vel = obstacle.state(step_count=0)
+#
+#     dist_to_goal = np.linalg.norm(goal_pos - ee_pos)
+#     dist_to_obstacle = np.linalg.norm(obs_pos - ee_pos)
+#     dist_obstacle_to_goal = np.linalg.norm(goal_pos - obs_pos)
+#
+#     print("===== 智能体起点 + 障碍物初始位置测试 =====")
+#     print(f"初始角度: n0={n0}, n1={n1}, n2={n2}")
+#     print(f"末端起点 ee_pos:      x={ee_pos[0]:8.3f}, y={ee_pos[1]:8.3f}, z={ee_pos[2]:8.3f}")
+#     print(f"目标点 goal_pos:      x={goal_pos[0]:8.3f}, y={goal_pos[1]:8.3f}, z={goal_pos[2]:8.3f}")
+#     print(f"障碍物 obs_pos:       x={obs_pos[0]:8.3f}, y={obs_pos[1]:8.3f}, z={obs_pos[2]:8.3f}")
+#     print(f"障碍物 obs_vel:       x={obs_vel[0]:8.3f}, y={obs_vel[1]:8.3f}, z={obs_vel[2]:8.3f}")
+#
+#     print(f"起点到目标距离:       {dist_to_goal:8.3f}")
+#     print(f"起点到障碍物距离:     {dist_to_obstacle:8.3f}")
+#     print(f"障碍物到目标距离:     {dist_obstacle_to_goal:8.3f}")
+
+
+# def test_env_obstacle():
+#     """
+#     测试 DeltaEnv 内部挂载的动态障碍物。
+#     不执行 robot，不训练 PPO，只测试 env.step_count 和 obstacle 的关系。
+#     """
+#     env = DeltaEnv(
+#         up=90,
+#         down=-10,
+#         episode_max_steps=250,
+#         use_state_norm=True,
+#         reward_progress_coef=20.0,
+#         reward_distance_coef=1.0,
+#         reward_step_penalty=0.02,
+#         reward_success=50.0,
+#         reward_fail=30.0,
+#         success_radius=5.0
+#     )
+#
+#     print("===== DeltaEnv 内部动态障碍物测试 =====")
+#
+#     for step in [0, 10, 20, 30, 40, 50, 60, 70, 80]:
+#         env.step_count = step
+#         obs_pos, obs_vel = env._get_obstacle_state()
+#
+#         print(
+#             f"env.step_count={step:3d} | "
+#             f"obs_pos=({obs_pos[0]:8.3f}, {obs_pos[1]:8.3f}, {obs_pos[2]:8.3f}) | "
+#             f"obs_vel=({obs_vel[0]:8.3f}, {obs_vel[1]:8.3f}, {obs_vel[2]:8.3f})"
+#         )
+
+
+# def test_env_obstacle_risk():
+#     """
+#     测试末端执行器与动态障碍物之间的几何风险。
+#
+#     当前测试不改变训练：
+#         不改 reward
+#         不改 done
+#         不改 state
+#         不训练 PPO
+#     """
+#     env = DeltaEnv(
+#         up=90,
+#         down=-10,
+#         episode_max_steps=250,
+#         use_state_norm=True,
+#         reward_progress_coef=20.0,
+#         reward_distance_coef=1.0,
+#         reward_step_penalty=0.02,
+#         reward_success=50.0,
+#         reward_fail=30.0,
+#         success_radius=5.0
+#     )
+#
+#     print("===== 末端-动态障碍物几何风险测试 =====")
+#     print(
+#         f"ee_radius={env.ee_radius}, "
+#         f"obstacle_radius={env.obstacle.radius}, "
+#         f"safety_margin={env.safety_margin}, "
+#         f"collision_radius={env.ee_radius + env.obstacle.radius + env.safety_margin}"
+#     )
+#
+#     state = env.reset()
+#
+#     # reset 后的障碍物状态
+#     obs_pos, obs_vel = env._get_obstacle_state()
+#
+#     # reset 后的末端位置
+#     x, z, y = robot(env.n0, env.n1, env.n2)
+#
+#     # 注意：这里必须是 [x, y, z]，不要写成 [x, z, y]
+#     ee_pos = np.array([x, y, z], dtype=np.float32)
+#
+#     risk_info = env._compute_obstacle_risk(ee_pos, obs_pos)
+#
+#     print(
+#         f"reset | step_count={env.step_count:3d} | "
+#         f"ee=({ee_pos[0]:8.3f}, {ee_pos[1]:8.3f}, {ee_pos[2]:8.3f}) | "
+#         f"obs=({obs_pos[0]:8.3f}, {obs_pos[1]:8.3f}, {obs_pos[2]:8.3f}) | "
+#         f"center_dist={risk_info['center_dist']:8.3f} | "
+#         f"collision_radius={risk_info['collision_radius']:8.3f} | "
+#         f"clearance={risk_info['clearance']:8.3f} | "
+#         f"danger={risk_info['in_danger_zone']}"
+#     )
+#
+#     # 固定动作测试：action=0 对应 [1,1,1]
+#     test_action = 0
+#
+#     for k in range(1, 31):
+#         next_state, reward, done, info = env.step(test_action)
+#
+#         obs_pos, obs_vel = env._get_obstacle_state()
+#
+#         # 这里也必须保持 [x, y, z] 顺序
+#         ee_pos = np.array([info["x"], info["y"], info["z"]], dtype=np.float32)
+#
+#         risk_info = env._compute_obstacle_risk(ee_pos, obs_pos)
+#
+#         print(
+#             f"step={k:3d} | "
+#             f"env.step_count={env.step_count:3d} | "
+#             f"ee=({ee_pos[0]:8.3f}, {ee_pos[1]:8.3f}, {ee_pos[2]:8.3f}) | "
+#             f"obs=({obs_pos[0]:8.3f}, {obs_pos[1]:8.3f}, {obs_pos[2]:8.3f}) | "
+#             f"center_dist={risk_info['center_dist']:8.3f} | "
+#             f"clearance={risk_info['clearance']:8.3f} | "
+#             f"danger={risk_info['in_danger_zone']} | "
+#             f"reward={reward:8.3f} | "
+#             f"done={done}"
+#         )
+#
+#         if done:
+#             print("测试中途 done=True，说明固定动作触发了成功或越界。")
+#             break
+
+
+# def test_env_agent_obstacle_sync():
+#     """
+#     测试智能体 step 与动态障碍物 step_count 是否同步。
+#
+#     只测试：
+#         1. env.reset() 后智能体起点
+#         2. 连续执行固定动作后，末端位置如何变化
+#         3. 动态障碍物是否随 env.step_count 同步变化
+#         4. 末端和障碍物之间的距离
+#     不改状态、不改奖励、不训练 PPO。
+#     """
+#     env = DeltaEnv(
+#         up=90,
+#         down=-10,
+#         episode_max_steps=250,
+#         use_state_norm=True,
+#         reward_progress_coef=20.0,
+#         reward_distance_coef=1.0,
+#         reward_step_penalty=0.02,
+#         reward_success=50.0,
+#         reward_fail=30.0,
+#         success_radius=5.0
+#     )
+#
+#     print("===== 智能体-动态障碍物同步测试 =====")
+#
+#     state = env.reset()
+#
+#     # reset 后，step_count = 0
+#     obs_pos, obs_vel = env._get_obstacle_state()
+#
+#     # reset 里没有直接返回 x,y,z，所以这里再用 robot(0,0,0) 看起点
+#     x, z, y = robot(env.n0, env.n1, env.n2)
+#     ee_pos = np.array([x, y, z], dtype=np.float32)
+#
+#     dist_ee_obs = np.linalg.norm(obs_pos - ee_pos)
+#
+#     print(
+#         f"reset | step_count={env.step_count:3d} | "
+#         f"ee=({ee_pos[0]:8.3f}, {ee_pos[1]:8.3f}, {ee_pos[2]:8.3f}) | "
+#         f"obs=({obs_pos[0]:8.3f}, {obs_pos[1]:8.3f}, {obs_pos[2]:8.3f}) | "
+#         f"dist_ee_obs={dist_ee_obs:8.3f}"
+#     )
+#
+#     # 固定动作测试
+#     # action=0 对应 [1,1,1]
+#     # 这里只是测试同步，不代表训练时应该一直用这个动作
+#     test_action = 0
+#
+#     for k in range(1, 11):
+#         next_state, reward, done, info = env.step(test_action)
+#
+#         obs_pos, obs_vel = env._get_obstacle_state()
+#         ee_pos = np.array([info["x"], info["y"], info["z"]], dtype=np.float32)
+#
+#         dist_ee_obs = np.linalg.norm(obs_pos - ee_pos)
+#
+#         print(
+#             f"step={k:3d} | "
+#             f"env.step_count={env.step_count:3d} | "
+#             f"ee=({ee_pos[0]:8.3f}, {ee_pos[1]:8.3f}, {ee_pos[2]:8.3f}) | "
+#             f"obs=({obs_pos[0]:8.3f}, {obs_pos[1]:8.3f}, {obs_pos[2]:8.3f}) | "
+#             f"obs_vel=({obs_vel[0]:7.3f}, {obs_vel[1]:7.3f}, {obs_vel[2]:7.3f}) | "
+#             f"dist_ee_obs={dist_ee_obs:8.3f} | "
+#             f"reward={reward:8.3f} | "
+#             f"done={done}"
+#         )
+#
+#         if done:
+#             print("测试中途 done=True，说明固定动作触发了成功或越界。")
+#             break
+#
+#
+# def test_obstacle_risk_boundary_cases():
+#     """
+#     测试 _compute_obstacle_risk() 的边界情况。
+#
+#     目的：
+#         验证 danger=False 和 danger=True 都能正常出现。
+#
+#     不训练 PPO。
+#     不改变 reward。
+#     不改变 done。
+#     不改变 state。
+#     """
+#     env = DeltaEnv(
+#         up=90,
+#         down=-10,
+#         episode_max_steps=250,
+#         use_state_norm=True,
+#         reward_progress_coef=20.0,
+#         reward_distance_coef=1.0,
+#         reward_step_penalty=0.02,
+#         reward_success=50.0,
+#         reward_fail=30.0,
+#         success_radius=5.0
+#     )
+#
+#     env.reset()
+#
+#     obs_pos, obs_vel = env._get_obstacle_state()
+#
+#     collision_radius = (
+#         env.ee_radius +
+#         env.obstacle.radius +
+#         env.safety_margin
+#     )
+#
+#     print("===== 障碍物风险边界测试 =====")
+#     print(f"obs_pos={obs_pos}")
+#     print(f"ee_radius={env.ee_radius}")
+#     print(f"obstacle_radius={env.obstacle.radius}")
+#     print(f"safety_margin={env.safety_margin}")
+#     print(f"collision_radius={collision_radius}")
+#
+#     test_cases = {
+#         "完全重合，必然危险": obs_pos.copy(),
+#
+#         "刚好在安全边界上": obs_pos + np.array(
+#             [collision_radius, 0.0, 0.0],
+#             dtype=np.float32
+#         ),
+#
+#         "边界外 5 个单位，应该安全": obs_pos + np.array(
+#             [collision_radius + 5.0, 0.0, 0.0],
+#             dtype=np.float32
+#         ),
+#
+#         "边界内 5 个单位，应该危险": obs_pos + np.array(
+#             [collision_radius - 5.0, 0.0, 0.0],
+#             dtype=np.float32
+#         )
+#     }
+#
+#     for name, ee_pos in test_cases.items():
+#         risk_info = env._compute_obstacle_risk(ee_pos, obs_pos)
+#
+#         print(
+#             f"{name} | "
+#             f"ee=({ee_pos[0]:8.3f}, {ee_pos[1]:8.3f}, {ee_pos[2]:8.3f}) | "
+#             f"center_dist={risk_info['center_dist']:8.3f} | "
+#             f"collision_radius={risk_info['collision_radius']:8.3f} | "
+#             f"clearance={risk_info['clearance']:8.3f} | "
+#             f"danger={risk_info['in_danger_zone']}"
+#         )
+#
+#
+# def test_step_info_with_obstacle_risk():
+#     """
+#     测试 env.step() 返回的 info 中是否已经包含动态障碍物风险信息。
+#
+#     当前测试：
+#         不训练 PPO
+#         不改变 reward
+#         不改变 done
+#         不改变 state
+#     """
+#     env = DeltaEnv(
+#         up=90,
+#         down=-10,
+#         episode_max_steps=250,
+#         use_state_norm=True,
+#         reward_progress_coef=20.0,
+#         reward_distance_coef=1.0,
+#         reward_step_penalty=0.02,
+#         reward_success=50.0,
+#         reward_fail=30.0,
+#         success_radius=5.0
+#     )
+#
+#     print("===== step() 返回 info 的动态障碍物风险测试 =====")
+#
+#     state = env.reset()
+#
+#     test_action = 0
+#
+#     for k in range(1, 11):
+#         next_state, reward, done, info = env.step(test_action)
+#
+#         print(
+#             f"step={k:3d} | "
+#             f"env.step_count={env.step_count:3d} | "
+#             f"ee=({info['x']:8.3f}, {info['y']:8.3f}, {info['z']:8.3f}) | "
+#             f"obs=({info['obstacle_x']:8.3f}, {info['obstacle_y']:8.3f}, {info['obstacle_z']:8.3f}) | "
+#             f"center_dist={info['obstacle_center_dist']:8.3f} | "
+#             f"clearance={info['obstacle_clearance']:8.3f} | "
+#             f"danger={info['obstacle_in_danger_zone']} | "
+#             f"reward={reward:8.3f} | "
+#             f"done={done}"
+#         )
+#
+#         if done:
+#             print("测试中途 done=True，说明固定动作触发了成功或越界。")
+#             break
+#
+#
+# def test_ee_velocity_tracking():
+#     """
+#     测试 prev_ee_pos 是否能正确记录上一时刻末端位置，
+#     并估计末端速度 ee_vel。
+#
+#     当前测试：
+#         不训练 PPO
+#         不改变 reward
+#         不改变 done
+#         不改变 state
+#     """
+#     env = DeltaEnv(
+#         up=90,
+#         down=-10,
+#         episode_max_steps=250,
+#         use_state_norm=True,
+#         reward_progress_coef=20.0,
+#         reward_distance_coef=1.0,
+#         reward_step_penalty=0.02,
+#         reward_success=50.0,
+#         reward_fail=30.0,
+#         success_radius=5.0
+#     )
+#
+#     print("===== 末端速度跟踪测试 =====")
+#
+#     env.reset()
+#
+#     print(f"reset 后 prev_ee_pos = {env.prev_ee_pos}")
+#
+#     test_action = 0
+#
+#     for k in range(1, 11):
+#         prev_ee_pos_before_step = env.prev_ee_pos.copy()
+#
+#         next_state, reward, done, info = env.step(test_action)
+#
+#         current_ee_pos = np.array(
+#             [info["x"], info["y"], info["z"]],
+#             dtype=np.float32
+#         )
+#
+#         ee_vel = current_ee_pos - prev_ee_pos_before_step
+#
+#         print(
+#             f"step={k:3d} | "
+#             f"prev=({prev_ee_pos_before_step[0]:8.3f}, {prev_ee_pos_before_step[1]:8.3f}, {prev_ee_pos_before_step[2]:8.3f}) | "
+#             f"curr=({current_ee_pos[0]:8.3f}, {current_ee_pos[1]:8.3f}, {current_ee_pos[2]:8.3f}) | "
+#             f"ee_vel=({ee_vel[0]:8.3f}, {ee_vel[1]:8.3f}, {ee_vel[2]:8.3f}) | "
+#             f"env.prev_ee_pos=({env.prev_ee_pos[0]:8.3f}, {env.prev_ee_pos[1]:8.3f}, {env.prev_ee_pos[2]:8.3f})"
+#         )
+#
+#         if done:
+#             print("测试中途 done=True。")
+#             break
+#
+#
+# def test_obstacle_features():
+#     """
+#     测试动态障碍物状态特征是否计算正常。
+#
+#     当前测试：
+#         不训练 PPO
+#         不改变 reward
+#         不改变 done
+#         不改变 state_dim
+#     """
+#     env = DeltaEnv(
+#         up=90,
+#         down=-10,
+#         episode_max_steps=250,
+#         use_state_norm=True,
+#         reward_progress_coef=20.0,
+#         reward_distance_coef=1.0,
+#         reward_step_penalty=0.02,
+#         reward_success=50.0,
+#         reward_fail=30.0,
+#         success_radius=5.0
+#     )
+#
+#     print("===== 动态障碍物状态特征测试 =====")
+#
+#     env.reset()
+#
+#     test_action = 0
+#
+#     for k in range(1, 11):
+#         next_state, reward, done, info = env.step(test_action)
+#
+#         features = info["obstacle_features"]
+#         features_str = ", ".join([f"{v: .3f}" for v in features])
+#
+#         print(
+#             f"step={k:3d} | "
+#             f"env.step_count={env.step_count:3d} | "
+#             f"ee=({info['x']:8.3f}, {info['y']:8.3f}, {info['z']:8.3f}) | "
+#             f"obs=({info['obstacle_x']:8.3f}, {info['obstacle_y']:8.3f}, {info['obstacle_z']:8.3f}) | "
+#             f"ee_vel=({info['obstacle_ee_vel_x']:7.3f}, {info['obstacle_ee_vel_y']:7.3f}, {info['obstacle_ee_vel_z']:7.3f}) | "
+#             f"rel_pos=({info['obstacle_rel_pos_x']:7.3f}, {info['obstacle_rel_pos_y']:7.3f}, {info['obstacle_rel_pos_z']:7.3f}) | "
+#             f"rel_vel=({info['obstacle_rel_vel_x']:7.3f}, {info['obstacle_rel_vel_y']:7.3f}, {info['obstacle_rel_vel_z']:7.3f}) | "
+#             f"clearance={info['obstacle_clearance']:7.3f} | "
+#             f"closing_speed={info['obstacle_closing_speed']:7.3f} | "
+#             f"ttc={info['obstacle_ttc']:7.3f} | "
+#             f"feature_dim={info['obstacle_feature_dim']}"
+#         )
+#
+#         print(f"    obstacle_features=[{features_str}]")
+#
+#         if done:
+#             print("测试中途 done=True。")
+#             break
+#
+#
+# def test_state_with_obstacle_features():
+#     """
+#     测试 _get_state() 是否已经成功接入动态障碍物特征。
+#
+#     当前测试：
+#         不训练 PPO
+#         不改变 reward
+#         不改变 done
+#         只检查 state 维度和 state 内容
+#     """
+#     env = DeltaEnv(
+#         up=90,
+#         down=-10,
+#         episode_max_steps=250,
+#         use_state_norm=True,
+#         reward_progress_coef=20.0,
+#         reward_distance_coef=1.0,
+#         reward_step_penalty=0.02,
+#         reward_success=50.0,
+#         reward_fail=30.0,
+#         success_radius=5.0
+#     )
+#
+#     print("===== 动态障碍物状态维度测试 =====")
+#
+#     state = env.reset()
+#
+#     print(f"reset 后 state_dim = {len(state)}")
+#     print(f"reset 后 base_state(前6维) = {[round(v, 4) for v in state[:6]]}")
+#     print(f"reset 后 obstacle_state(后9维) = {[round(v, 4) for v in state[6:]]}")
+#
+#     test_action = 0
+#
+#     for k in range(1, 11):
+#         next_state, reward, done, info = env.step(test_action)
+#
+#         base_state = next_state[:6]
+#         obstacle_state = next_state[6:]
+#
+#         print(
+#             f"step={k:3d} | "
+#             f"env.step_count={env.step_count:3d} | "
+#             f"state_dim={len(next_state):2d} | "
+#             f"base_dim={len(base_state):1d} | "
+#             f"obstacle_dim={len(obstacle_state):1d} | "
+#             f"reward={reward:8.3f} | "
+#             f"done={done}"
+#         )
+#
+#         print(f"    base_state     = {[round(v, 4) for v in base_state]}")
+#         print(f"    obstacle_state = {[round(v, 4) for v in obstacle_state]}")
+#
+#         if done:
+#             print("测试中途 done=True。")
+#             break
+
+
+class DeltaEnv:
+    def __init__(
+            self,
+            up,
+            down,
+            episode_max_steps,
+
+            # ===== 奖励函数超参数 =====
+            reward_progress_coef=20.0,
+            reward_distance_coef=1.0,
+            reward_step_penalty=0.02,
+            reward_success=50.0,
+            reward_fail=30.0,
+            success_radius=5.0,
+
+            use_state_norm=True,
+
+            # ===== 动态障碍物参数 =====
+            use_dynamic_obstacle=True,
+            obstacle_base_pos=None,
+            obstacle_amp=None,
+            obstacle_period=80,
+            obstacle_radius=8.0,
+            obstacle_phase=0.0,
+            obstacle_dt=1.0,
+            obstacle_mode="sin",
+
+            # ===== 几何风险检测参数 =====
+            ee_radius=5.0,
+            safety_margin=3.0,
+
+            # ===== 动态障碍物状态特征归一化参数 =====
+            obstacle_pos_scale=100.0,
+            obstacle_vel_scale=10.0,
+            ttc_max=50.0,
+
+            # ===== collision v1：碰撞终止与安全奖励参数 =====
+            obstacle_collision_done=True,
+            reward_obstacle_collision=40.0,
+
+            # ===== 预留：近距离/TTC惩罚参数，v1先不启用，只记录到config =====
+            use_obstacle_near_penalty=False,
+            obstacle_near_clearance=10.0,
+            obstacle_near_penalty_coef=0.0,
+            use_ttc_penalty=False,
+            ttc_threshold=10.0,
+            ttc_penalty_coef=0.0
+    ):
+        self.n0 = 0
+        self.n1 = 0
+        self.n2 = 0
+        self.up = up
+        self.down = down
+        self.episode_max_steps = episode_max_steps
+        self.step_count = 0
+
+        # 目标点
+        self.xd = 49.37
+        self.yd = -81.39
+        self.zd = -345
+
+        # 起点 ee_pos:      x=   0.023, y=   0.000, z=-271.465
+
+        # ===== 保存奖励函数超参数 =====
+        self.reward_progress_coef = reward_progress_coef
+        self.reward_distance_coef = reward_distance_coef
+        self.reward_step_penalty = reward_step_penalty
+        self.reward_success = reward_success
+        self.reward_fail = reward_fail
+        self.success_radius = success_radius
+
+        self.use_state_norm = use_state_norm
+
+        self.de0 = None
+        self.prev_de = None
+
+        # 上一时刻末端位置，用于后续估计末端速度
+        self.prev_ee_pos = None
+
+        # ===== 动态障碍物：当前阶段已接入状态，但暂时不影响 reward 和 done =====
+        self.use_dynamic_obstacle = use_dynamic_obstacle
+
+        if obstacle_base_pos is None:
+            obstacle_base_pos = [25.0, -60.0, -345.0]
+
+        if obstacle_amp is None:
+            obstacle_amp = [0.0, 35.0, 0.0]
+
+        self.obstacle = DynamicSphereObstacle(
+            base_pos=obstacle_base_pos,
+            amp=obstacle_amp,
+            period=obstacle_period,
+            radius=obstacle_radius,
+            phase=obstacle_phase,
+            dt=obstacle_dt,
+            mode=obstacle_mode
+        )
+
+        # ===== 几何风险检测参数 =====
+        self.ee_radius = ee_radius
+        self.safety_margin = safety_margin
+
+        # ===== 动态障碍物状态特征归一化参数 =====
+        self.obstacle_pos_scale = obstacle_pos_scale
+        self.obstacle_vel_scale = obstacle_vel_scale
+        self.ttc_max = ttc_max
+
+        # ===== collision v1：碰撞终止与安全奖励参数 =====
+        self.obstacle_collision_done = obstacle_collision_done
+        self.reward_obstacle_collision = reward_obstacle_collision
+
+        # ===== 预留：近距离/TTC惩罚参数，v1先不启用，只记录，不参与reward =====
+        self.use_obstacle_near_penalty = use_obstacle_near_penalty
+        self.obstacle_near_clearance = obstacle_near_clearance
+        self.obstacle_near_penalty_coef = obstacle_near_penalty_coef
+        self.use_ttc_penalty = use_ttc_penalty
+        self.ttc_threshold = ttc_threshold
+        self.ttc_penalty_coef = ttc_penalty_coef
+
+    def _distance_to_goal(self, x, y, z):
+        return math.sqrt(
+            (x - self.xd) ** 2 +
+            (y - self.yd) ** 2 +
+            (z - self.zd) ** 2
+        )
+
+    def _get_obstacle_state(self):
+        """
+        获取当前 step_count 下动态障碍物的位置和速度。
+
+        当前阶段：
+            只用于测试，不参与状态、不参与奖励、不参与碰撞检测。
+        """
+        if not self.use_dynamic_obstacle:
+            return None, None
+
+        obs_pos, obs_vel = self.obstacle.state(self.step_count)
+        return obs_pos, obs_vel
+
+    def _compute_obstacle_risk(self, ee_pos, obs_pos):
+        """
+        计算末端执行器与动态障碍物之间的几何风险。
+
+        当前阶段：
+            只计算，不改变 reward；
+            只计算，不改变 done；
+            只计算，不改变 state；
+            只用于测试。
+        """
+        ee_pos = np.array(ee_pos, dtype=np.float32)
+        obs_pos = np.array(obs_pos, dtype=np.float32)
+
+        # 1. 末端中心到障碍物中心的距离
+        center_dist = np.linalg.norm(obs_pos - ee_pos)
+
+        # 2. 安全碰撞半径
+        collision_radius = (
+                self.ee_radius +
+                self.obstacle.radius +
+                self.safety_margin
+        )
+
+        # 3. 安全余量
+        clearance = center_dist - collision_radius
+
+        # 4. 是否进入危险区
+        in_danger_zone = clearance <= 0.0
+
+        risk_info = {
+            "center_dist": float(center_dist),
+            "collision_radius": float(collision_radius),
+            "clearance": float(clearance),
+            "in_danger_zone": bool(in_danger_zone)
+        }
+
+        return risk_info
+
+    def _get_obstacle_features(self, ee_pos):
+        """
+        构造动态障碍物相关状态特征。
+
+        当前阶段：
+            只计算特征，不接入 _get_state；
+            只用于测试，不改变 PPO 输入维度。
+
+        输入：
+            ee_pos:
+                当前末端执行器位置 [x, y, z]
+
+        输出：
+            features:
+                9维动态障碍物特征：
+                [
+                    rel_pos_x_norm,
+                    rel_pos_y_norm,
+                    rel_pos_z_norm,
+
+                    rel_vel_x_norm,
+                    rel_vel_y_norm,
+                    rel_vel_z_norm,
+
+                    clearance_norm,
+                    closing_speed_norm,
+                    ttc_norm
+                ]
+
+            debug_info:
+                未归一化的中间量，方便打印检查。
+        """
+        ee_pos = np.array(ee_pos, dtype=np.float32)
+
+        # 当前障碍物位置和速度
+        obs_pos, obs_vel = self._get_obstacle_state()
+
+        # 如果没有上一时刻末端位置，就认为末端速度为0
+        if self.prev_ee_pos is None:
+            ee_vel = np.zeros(3, dtype=np.float32)
+        else:
+            ee_vel = ee_pos - self.prev_ee_pos
+
+        # 障碍物相对末端的位置
+        # 含义：从末端指向障碍物的向量
+        rel_pos = obs_pos - ee_pos
+
+        # 障碍物相对末端的速度
+        # 含义：障碍物相对于末端怎么运动
+        rel_vel = obs_vel - ee_vel
+
+        # 几何风险
+        risk_info = self._compute_obstacle_risk(
+            ee_pos=ee_pos,
+            obs_pos=obs_pos
+        )
+
+        clearance = risk_info["clearance"]
+
+        # 计算接近速度 closing_speed
+        center_dist = risk_info["center_dist"]
+
+        if center_dist < 1e-6:
+            unit_rel_pos = np.zeros(3, dtype=np.float32)
+        else:
+            unit_rel_pos = rel_pos / center_dist
+
+        # closing_speed > 0 表示二者正在接近
+        # closing_speed < 0 表示二者正在远离
+        closing_speed = -float(np.dot(rel_vel, unit_rel_pos))
+
+        # 预计碰撞时间 ttc
+        if closing_speed > 1e-6:
+            ttc = clearance / closing_speed
+        else:
+            ttc = self.ttc_max
+
+        ttc = float(np.clip(ttc, 0.0, self.ttc_max))
+
+        features = [
+            rel_pos[0] / self.obstacle_pos_scale,
+            rel_pos[1] / self.obstacle_pos_scale,
+            rel_pos[2] / self.obstacle_pos_scale,
+
+            rel_vel[0] / self.obstacle_vel_scale,
+            rel_vel[1] / self.obstacle_vel_scale,
+            rel_vel[2] / self.obstacle_vel_scale,
+
+            clearance / self.obstacle_pos_scale,
+            closing_speed / self.obstacle_vel_scale,
+            ttc / self.ttc_max
+        ]
+
+        debug_info = {
+            "obs_pos": obs_pos,
+            "obs_vel": obs_vel,
+            "ee_vel": ee_vel,
+            "rel_pos": rel_pos,
+            "rel_vel": rel_vel,
+            "center_dist": risk_info["center_dist"],
+            "clearance": clearance,
+            "closing_speed": closing_speed,
+            "ttc": ttc,
+            "features": features
+        }
+
+        return features, debug_info
+
+    def _angle_to_norm(self, angle):
+        """
+        将角度从 [down, up] 归一化到大约 [-1, 1]
+        例如 down=-10, up=90，则中心为40，半范围为50
+        """
+        center = (self.up + self.down) / 2.0
+        half_range = (self.up - self.down) / 2.0
+        return (angle - center) / max(half_range, 1e-6)
+
+    def _get_state(self, x, y, z):
+        """
+        构造给 PPO 网络使用的状态。
+
+        动态障碍物版本：
+
+        基础 6 维：
+            [
+                归一化角度 n0,
+                归一化角度 n1,
+                归一化角度 n2,
+                相对目标点的 x 偏差 / 初始距离,
+                相对目标点的 y 偏差 / 初始距离,
+                相对目标点的 z 偏差 / 初始距离
+            ]
+
+        动态障碍物 9 维：
+            [
+                障碍物相对末端 x / obstacle_pos_scale,
+                障碍物相对末端 y / obstacle_pos_scale,
+                障碍物相对末端 z / obstacle_pos_scale,
+
+                障碍物相对末端速度 vx / obstacle_vel_scale,
+                障碍物相对末端速度 vy / obstacle_vel_scale,
+                障碍物相对末端速度 vz / obstacle_vel_scale,
+
+                clearance / obstacle_pos_scale,
+                closing_speed / obstacle_vel_scale,
+                ttc / ttc_max
+            ]
+
+        总维度：
+            use_dynamic_obstacle=False -> 6
+            use_dynamic_obstacle=True  -> 15
+        """
+        if not self.use_state_norm:
+            base_state = [self.n0, self.n1, self.n2, x, y, z]
+        else:
+            de0_safe = max(self.de0 if self.de0 is not None else 1.0, 1e-6)
+
+            base_state = [
+                self._angle_to_norm(self.n0),
+                self._angle_to_norm(self.n1),
+                self._angle_to_norm(self.n2),
+                (x - self.xd) / de0_safe,
+                (y - self.yd) / de0_safe,
+                (z - self.zd) / de0_safe
+            ]
+
+        if not self.use_dynamic_obstacle:
+            return base_state
+
+        # 注意：统一使用 [x, y, z]，不要写成 [x, z, y]
+        ee_pos = np.array([x, y, z], dtype=np.float32)
+
+        obstacle_features, _ = self._get_obstacle_features(ee_pos)
+
+        state = base_state + obstacle_features
+
+        # 统一转成普通 float，避免 state 里混入 np.float32 / np.float64
+        state = [float(v) for v in state]
+
+        return state
+
+    def step(self, action):
+        self.step_count += 1
+
+        change = [
+            [1, 1, 1], [1, 1, 0], [1, 1, -1], [1, 0, 1], [1, 0, 0], [1, 0, -1], [1, -1, 1],
+            [1, -1, 0], [1, -1, -1], [0, 1, 1], [0, 1, 0], [0, 1, -1], [0, 0, 1],
+            [0, 0, -1], [0, -1, 1], [0, -1, 0], [0, -1, -1], [-1, 1, 1], [-1, 1, 0], [-1, 1, -1],
+            [-1, 0, 1], [-1, 0, 0], [-1, 0, -1], [-1, -1, 1], [-1, -1, 0], [-1, -1, -1]
+        ]
+
+        self.n0 = min(self.up, max(self.down, self.n0 + change[action][0]))
+        self.n1 = min(self.up, max(self.down, self.n1 + change[action][1]))
+        self.n2 = min(self.up, max(self.down, self.n2 + change[action][2]))
+
+        x, z, y = robot(self.n0, self.n1, self.n2)
+
+        de = self._distance_to_goal(x, y, z)
+
+        # 返回给 PPO 的状态使用归一化状态
+        next_state = self._get_state(x, y, z)
+
+        # 防止除零
+        de0_safe = max(self.de0, 1e-6)
+
+        # 1. 距离进展奖励：靠近目标为正，远离目标为负
+        progress = (self.prev_de - de) / de0_safe
+        reward_progress = self.reward_progress_coef * progress
+
+        # 2. 当前距离惩罚：越远越差
+        reward_distance = -self.reward_distance_coef * (de / de0_safe)
+
+        # 3. 每步小惩罚：鼓励更短路径
+        reward_step = -self.reward_step_penalty
+
+        reward = reward_progress + reward_distance + reward_step
+
+        # =========================
+        # collision v1：障碍物风险计算 + 碰撞终止 + obstacle_info记录
+        # =========================
+        obstacle_info = {}
+        obstacle_collision = False
+        obstacle_collision_reward = 0.0
+
+        # 先计算与障碍物无关的基础终止条件
+        raw_goal_success = de <= self.success_radius
+
+        out_of_workspace = (
+                z < -386 or
+                x < -180 or x > 180 or
+                y < -180 or y > 180
+        )
+
+        done = False
+        terminal_reason = "not_terminal"
+
+        if self.use_dynamic_obstacle:
+            obs_pos, obs_vel = self._get_obstacle_state()
+
+            # 注意：这里必须使用 [x, y, z]，不要写成 [x, z, y]
+            ee_pos = np.array([x, y, z], dtype=np.float32)
+
+            risk_info = self._compute_obstacle_risk(
+                ee_pos=ee_pos,
+                obs_pos=obs_pos
+            )
+
+            obstacle_features, obstacle_feature_debug = self._get_obstacle_features(
+                ee_pos=ee_pos
+            )
+
+            # collision v1：进入几何危险区就视为碰撞
+            obstacle_collision = bool(
+                self.obstacle_collision_done and
+                risk_info["in_danger_zone"]
+            )
+
+            if obstacle_collision:
+                obstacle_collision_reward = -self.reward_obstacle_collision
+                reward += obstacle_collision_reward
+
+            obstacle_info = {
+                "obstacle_x": float(obs_pos[0]),
+                "obstacle_y": float(obs_pos[1]),
+                "obstacle_z": float(obs_pos[2]),
+
+                "obstacle_vx": float(obs_vel[0]),
+                "obstacle_vy": float(obs_vel[1]),
+                "obstacle_vz": float(obs_vel[2]),
+
+                "obstacle_center_dist": risk_info["center_dist"],
+                "obstacle_collision_radius": risk_info["collision_radius"],
+                "obstacle_clearance": risk_info["clearance"],
+                "obstacle_in_danger_zone": risk_info["in_danger_zone"],
+
+                # collision v1新增日志
+                "obstacle_collision": obstacle_collision,
+                "reward_obstacle_collision": float(obstacle_collision_reward),
+
+                # ===== 未归一化调试量 =====
+                "obstacle_ee_vel_x": float(obstacle_feature_debug["ee_vel"][0]),
+                "obstacle_ee_vel_y": float(obstacle_feature_debug["ee_vel"][1]),
+                "obstacle_ee_vel_z": float(obstacle_feature_debug["ee_vel"][2]),
+
+                "obstacle_rel_pos_x": float(obstacle_feature_debug["rel_pos"][0]),
+                "obstacle_rel_pos_y": float(obstacle_feature_debug["rel_pos"][1]),
+                "obstacle_rel_pos_z": float(obstacle_feature_debug["rel_pos"][2]),
+
+                "obstacle_rel_vel_x": float(obstacle_feature_debug["rel_vel"][0]),
+                "obstacle_rel_vel_y": float(obstacle_feature_debug["rel_vel"][1]),
+                "obstacle_rel_vel_z": float(obstacle_feature_debug["rel_vel"][2]),
+
+                "obstacle_closing_speed": float(obstacle_feature_debug["closing_speed"]),
+                "obstacle_ttc": float(obstacle_feature_debug["ttc"]),
+
+                # ===== 归一化后真正准备给 PPO 用的 9维障碍物特征 =====
+                "obstacle_feature_dim": len(obstacle_features),
+                "obstacle_features": [float(v) for v in obstacle_features]
+            }
+
+        # =========================
+        # 终止逻辑：collision 优先级最高
+        # =========================
+        safe_success = raw_goal_success and (not obstacle_collision)
+
+        if obstacle_collision:
+            done = True
+            terminal_reason = "obstacle_collision"
+        elif safe_success:
+            reward += self.reward_success
+            done = True
+            terminal_reason = "safe_success"
+        elif out_of_workspace:
+            reward -= self.reward_fail
+            done = True
+            terminal_reason = "out_of_workspace"
+
+        # success 现在专指安全成功，而不是单纯到达目标球
+        success = safe_success
+
+        # 记录本步关键信息
+        info = {
+            "success": success,
+            "safe_success": safe_success,        # 表示有没有安全到达目标
+            "raw_goal_success": raw_goal_success,        # 只表示有没有到达目标
+            "obstacle_collision": obstacle_collision,        # 表示有没有撞障碍物
+            "out_of_workspace": out_of_workspace,
+            "terminal_reason": terminal_reason,
+            "distance": de,
+            "x": x,
+            "y": y,
+            "z": z,
+            "reward_progress": float(reward_progress),
+            "reward_distance": float(reward_distance),
+            "reward_step": float(reward_step)
+        }
+
+        # 把障碍物信息合并进 info
+        info.update(obstacle_info)
+
+        self.prev_de = de
+
+        # 更新上一时刻末端位置，供下一步计算 ee_vel 使用
+        # 注意：统一使用 [x, y, z]，不要写成 [x, z, y]
+        self.prev_ee_pos = np.array([x, y, z], dtype=np.float32).copy()
+
+        return next_state, reward, done, info
+
+    def reset(self):
+        self.n0 = 0
+        self.n1 = 0
+        self.n2 = 0
+        self.step_count = 0
+
+        x, z, y = robot(self.n0, self.n1, self.n2)
+
+        # 注意：统一使用 [x, y, z]，不要写成 [x, z, y]
+        ee_pos = np.array([x, y, z], dtype=np.float32)
+        self.prev_ee_pos = ee_pos.copy()
+
+        # 当前初始状态到目标点的距离
+        de = self._distance_to_goal(x, y, z)
+
+        # 本轮初始距离，用于奖励归一化，也用于状态归一化
+        self.de0 = de
+
+        # 上一步距离。刚 reset 时还没有上一步，所以设为初始距离
+        self.prev_de = de
+
+        # reset 返回归一化后的初始状态
+        state = self._get_state(x, y, z)
+
+        return state
+
+
+def robot(a, b, c):
+    n0_1 = str(a)
+    n1_1 = str(b)
+    n2_1 = str(c)
+    j = ','
+    str_1 = n0_1 + j + n1_1 + j + n2_1
+
+    udp_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    localaddr = ("127.0.0.1", 7788)
+    udp_socket.bind(localaddr)
+
+    send_data = str_1
+    udp_socket.sendto(send_data.encode("utf-8"), ("127.0.0.1", 12502))
+    recv_data = udp_socket.recvfrom(1024)
+
+    recv_msg = recv_data[0]
+    recv_msg = recv_msg.decode("utf-8")
+
+    b = recv_msg.rsplit('|', 18)
+    de = np.zeros(30)
+    de_robot = [[0] * 3 for _ in range(10)]
+    for i in range(10):
+        c = b[i].rsplit(',', 2)
+        for j in range(3):
+            c[j] = float(c[j])
+            de[j] = c[j]
+            de_robot[i][j] = de[j]
+    udp_socket.close()
+    return de_robot[9][0], de_robot[9][1], de_robot[9][2]
+
+
+def moving_average(a, window_size):
+    cumulative_sum = np.cumsum(np.insert(a, 0, 0))
+    middle = (cumulative_sum[window_size:] - cumulative_sum[:-window_size]) / window_size
+    r = np.arange(1, window_size - 1, 2)
+    begin = np.cumsum(a[:window_size - 1])[::2] / r
+    end = (np.cumsum(a[:-window_size:-1])[::2] / r)[::-1]
+    return np.concatenate((begin, middle, end))
+
+
+def save_training_results(return_list, plot_name_prefix="ppo_delta", excel_file="DELTAreturn_PPO.xlsx"):
+    if len(return_list) == 0:
+        print("当前没有可保存的训练结果。")
+        return
+
+    raw_plot_file = f"{plot_name_prefix}_raw_return.png"
+    mv_plot_file = f"{plot_name_prefix}_moving_avg_return.png"
+
+    episodes_list = list(range(len(return_list)))
+
+    plt.figure(figsize=(8, 6))
+    plt.plot(episodes_list, return_list)
+    plt.xlabel('Episodes')
+    plt.ylabel('Returns')
+    plt.title('PPO on Delta - Raw Return')
+    plt.tight_layout()
+    plt.savefig(raw_plot_file, dpi=300, bbox_inches='tight')
+    plt.close()
+
+    if len(return_list) >= 9:
+        mv_return = moving_average(return_list, 9)
+    else:
+        mv_return = np.array(return_list, dtype=float)
+
+    plt.figure(figsize=(8, 6))
+    plt.plot(range(len(mv_return)), mv_return)
+    plt.xlabel('Episodes')
+    plt.ylabel('Returns')
+    plt.title('PPO on Delta - Moving Average Return')
+    plt.tight_layout()
+    plt.savefig(mv_plot_file, dpi=300, bbox_inches='tight')
+    plt.close()
+
+    print("原始回报图已保存为：", raw_plot_file)
+    print("平滑回报图已保存为：", mv_plot_file)
+
+    max_len = max(len(return_list), len(mv_return))
+    raw_pad = list(return_list) + [None] * (max_len - len(return_list))
+    mv_pad = list(mv_return) + [None] * (max_len - len(mv_return))
+
+    data = {
+        'x': mv_pad,
+        'y': raw_pad
+    }
+    df = pd.DataFrame(data)
+    df.to_excel(excel_file, index=False)
+    print("训练数据已保存为：", excel_file)
+
+
+def compute_advantage(gamma, lmbda, td_delta, episode_ends):
+    advantage = torch.zeros_like(td_delta)
+    gae = 0.0
+
+    for t in reversed(range(len(td_delta))):
+        # episode_ends 用来防止 GAE 跨 episode 串起来
+        mask = 1.0 - episode_ends[t]
+
+        gae = td_delta[t] + gamma * lmbda * mask * gae
+        advantage[t] = gae
+
+    return advantage
+
+
+def make_transition_dict():
+    return {
+        'states': [],
+        'actions': [],
+        'next_states': [],
+        'rewards': [],
+
+        # dones：只表示环境真实终止，比如成功或越界
+        # timeout 不放进 dones
+        'dones': [],
+
+        # episode_ends：表示这一轮 episode 是否结束
+        # env_done 和 timeout 都算 episode_end
+        'episode_ends': [],
+
+        'log_probs': []
+    }
+
+
+def orthogonal_init(layer, gain=math.sqrt(2), bias_const=0.0):
+    """
+    PPO 中常用的正交初始化。
+    hidden层通常用 sqrt(2)，actor输出层用 0.01，critic输出层用 1.0。
+    """
+    nn.init.orthogonal_(layer.weight, gain=gain)
+    nn.init.constant_(layer.bias, bias_const)
+    return layer
+
+
+# actor网络改成更稳定写法
+class PolicyNet(nn.Module):
+    def __init__(self, state_dim, hidden_dim, action_dim):
+        super(PolicyNet, self).__init__()
+
+        self.fc1 = nn.Linear(state_dim, hidden_dim)
+        self.ln1 = nn.LayerNorm(hidden_dim)        # 加入规范层
+        self.fc2 = nn.Linear(hidden_dim, action_dim)
+
+        # # 更稳定的初始化
+        # nn.init.orthogonal_(self.fc1.weight, gain=math.sqrt(2))
+        # nn.init.zeros_(self.fc1.bias)
+        #
+        # # 关键：actor输出层初始化得很小，避免一开始某个动作概率过大
+        # nn.init.orthogonal_(self.fc2.weight, gain=0.01)
+        # nn.init.zeros_(self.fc2.bias)
+
+        orthogonal_init(self.fc1, gain=math.sqrt(2))
+
+        # actor 输出层小初始化，避免初始动作分布过早偏向某个动作
+        orthogonal_init(self.fc2, gain=0.01)
+
+    def forward(self, x):
+        x = torch.tanh(self.ln1(self.fc1(x)))
+        logits = self.fc2(x)
+
+        # 防止logits过大导致动作分布直接塌缩
+        logits = torch.clamp(logits, -10, 10)
+        return logits
+
+
+class ValueNet(nn.Module):
+    def __init__(self, state_dim, hidden_dim):
+        super(ValueNet, self).__init__()
+
+        # 第一层 critic 特征提取
+        self.fc1 = nn.Linear(state_dim, hidden_dim)
+        self.ln1 = nn.LayerNorm(hidden_dim)
+
+        # 第二层 critic 特征提取
+        self.fc2 = nn.Linear(hidden_dim, hidden_dim)
+        self.ln2 = nn.LayerNorm(hidden_dim)
+
+        # value 输出层：输出一个标量 V(s)
+        self.value_head = nn.Linear(hidden_dim, 1)
+
+        # ===== PPO 常用稳定初始化 =====
+        orthogonal_init(self.fc1, gain=math.sqrt(2))
+        orthogonal_init(self.fc2, gain=math.sqrt(2))
+
+        # critic 输出层不要用 0.01，要允许 value 有正常尺度
+        orthogonal_init(self.value_head, gain=1.0)
+
+    def forward(self, x):
+        x = torch.tanh(self.ln1(self.fc1(x)))
+        x = torch.tanh(self.ln2(self.fc2(x)))
+        value = self.value_head(x)
+        return value
+
+
+class PPO:
+    def __init__(
+            self,
+            state_dim,
+            hidden_dim,
+            action_dim,
+            actor_lr,
+            critic_lr,
+            lmbda,
+            epochs,
+            eps,
+            gamma,
+            device,
+            entropy_coef,
+
+            # ===== 自适应 entropy_coef =====
+            adaptive_entropy=True,
+            entropy_coef_min=1e-4,
+            entropy_coef_max=0.02,
+            target_entropy_ratio=0.40,
+            entropy_adapt_lr=0.02
+    ):
+        self.actor = PolicyNet(state_dim, hidden_dim, action_dim).to(device)
+        self.critic = ValueNet(state_dim, hidden_dim).to(device)
+
+        self.actor_optimizer = torch.optim.Adam(self.actor.parameters(), lr=actor_lr)
+        self.critic_optimizer = torch.optim.Adam(self.critic.parameters(), lr=critic_lr)
+
+        self.gamma = gamma
+        self.lmbda = lmbda
+        self.epochs = epochs
+        self.eps = eps
+        self.device = device
+        self.entropy_coef = entropy_coef
+        # ===== 自适应 entropy_coef 相关参数 =====
+        self.adaptive_entropy = adaptive_entropy
+        self.entropy_coef_min = entropy_coef_min
+        self.entropy_coef_max = entropy_coef_max
+        self.target_entropy_ratio = target_entropy_ratio
+        self.entropy_adapt_lr = entropy_adapt_lr
+
+        # 离散动作空间最大熵：log(action_dim)
+        self.max_entropy = math.log(action_dim)
+
+        # 目标熵
+        self.target_entropy = self.target_entropy_ratio * self.max_entropy
+
+    def take_action(self, state):
+        state = torch.tensor([state], dtype=torch.float).to(self.device)
+        logits = self.actor(state)
+        dist = Categorical(logits=logits)
+        action = dist.sample()
+        log_prob = dist.log_prob(action)
+        return action.item(), log_prob.item()
+
+    def predict_action(self, state):
+        state = torch.tensor([state], dtype=torch.float).to(self.device)
+        logits = self.actor(state)
+        action = torch.argmax(logits, dim=1)
+        return action.item()
+
+    def update_entropy_coef(self, current_entropy):
+        """
+        根据当前策略熵自动调节 entropy_coef。
+
+        如果 current_entropy > target_entropy：
+            当前策略太随机，降低 entropy_coef。
+
+        如果 current_entropy < target_entropy：
+            当前策略太确定，提高 entropy_coef。
+        """
+        if not self.adaptive_entropy:
+            return
+
+        entropy_error = (current_entropy - self.target_entropy) / max(self.max_entropy, 1e-8)
+
+        # 熵太高：entropy_error > 0，entropy_coef 下降
+        # 熵太低：entropy_error < 0，entropy_coef 上升
+        new_entropy_coef = self.entropy_coef * math.exp(
+            -self.entropy_adapt_lr * entropy_error
+        )
+
+        self.entropy_coef = float(np.clip(
+            new_entropy_coef,
+            self.entropy_coef_min,
+            self.entropy_coef_max
+        ))
+
+    def update(self, transition_dict):
+        states = torch.tensor(np.array(transition_dict['states']), dtype=torch.float).to(self.device)
+        actions = torch.tensor(transition_dict['actions'], dtype=torch.long).view(-1, 1).to(self.device)
+        rewards = torch.tensor(transition_dict['rewards'], dtype=torch.float).view(-1, 1).to(self.device)
+        next_states = torch.tensor(np.array(transition_dict['next_states']), dtype=torch.float).to(self.device)
+        dones = torch.tensor(transition_dict['dones'], dtype=torch.float).view(-1, 1).to(self.device)
+        episode_ends = torch.tensor(transition_dict['episode_ends'], dtype=torch.float).view(-1, 1).to(self.device)
+        old_log_probs = torch.tensor(transition_dict['log_probs'], dtype=torch.float).view(-1, 1).to(self.device)
+
+        with torch.no_grad():
+            values = self.critic(states)
+            next_values = self.critic(next_states)
+            # dones：只处理真实终止，timeout 不切断价值估计
+            td_target = rewards + self.gamma * next_values * (1 - dones)
+
+            td_delta = td_target - values
+
+            # episode_ends：处理 episode 边界，防止 GAE 跨 episode 串起来
+            advantage = compute_advantage(self.gamma, self.lmbda, td_delta, episode_ends)
+            returns = advantage + values
+            advantage = (advantage - advantage.mean()) / (advantage.std() + 1e-8)
+
+        # 本轮 PPO 更新开始时的 entropy_coef
+        # 在一个 update 内保持不变，update 结束后再调整，用于下一轮 rollout/update
+        entropy_coef_before = self.entropy_coef
+
+        actor_loss_list = []
+        critic_loss_list = []
+        entropy_list = []
+        approx_kl_list = []
+        clip_fraction_list = []
+
+        for _ in range(self.epochs):
+            logits = self.actor(states)
+            dist = Categorical(logits=logits)
+
+            new_log_probs = dist.log_prob(actions.squeeze(-1)).view(-1, 1)
+            entropy = dist.entropy().mean()
+
+            # log_ratio = log pi_new(a|s) - log pi_old(a|s)
+            log_ratio = new_log_probs - old_log_probs
+            ratio = torch.exp(log_ratio)
+
+            surr1 = ratio * advantage
+            surr2 = torch.clamp(ratio, 1 - self.eps, 1 + self.eps) * advantage
+
+            actor_loss = -torch.min(surr1, surr2).mean()
+            critic_loss = F.mse_loss(self.critic(states), returns)
+
+            # 注意：这里用 entropy_coef_before，保证一个 update 内系数固定
+            loss = actor_loss + 0.5 * critic_loss - entropy_coef_before * entropy
+
+            self.actor_optimizer.zero_grad()
+            self.critic_optimizer.zero_grad()
+
+            loss.backward()
+
+            torch.nn.utils.clip_grad_norm_(self.actor.parameters(), 0.5)
+            torch.nn.utils.clip_grad_norm_(self.critic.parameters(), 0.5)
+
+            self.actor_optimizer.step()
+            self.critic_optimizer.step()
+
+            # ===== PPO诊断指标 =====
+            with torch.no_grad():
+                # 常用近似 KL：
+                # KL(old || new) ≈ E[(ratio - 1) - log_ratio]
+                approx_kl = ((ratio - 1.0) - log_ratio).mean()
+
+                # 有多少样本触发了 PPO clip
+                clip_fraction = ((ratio - 1.0).abs() > self.eps).float().mean()
+
+            actor_loss_list.append(actor_loss.item())
+            critic_loss_list.append(critic_loss.item())
+            entropy_list.append(entropy.item())
+            approx_kl_list.append(approx_kl.item())
+            clip_fraction_list.append(clip_fraction.item())
+
+        mean_actor_loss = float(np.mean(actor_loss_list))
+        mean_critic_loss = float(np.mean(critic_loss_list))
+        mean_entropy = float(np.mean(entropy_list))
+        mean_approx_kl = float(np.mean(approx_kl_list))
+        mean_clip_fraction = float(np.mean(clip_fraction_list))
+
+        # ===== update结束后，根据本次平均entropy调节 entropy_coef =====
+        self.update_entropy_coef(mean_entropy)
+
+        return {
+            "actor_loss": mean_actor_loss,
+            "critic_loss": mean_critic_loss,
+            "entropy": mean_entropy,
+            "approx_kl": mean_approx_kl,
+            "clip_fraction": mean_clip_fraction,
+
+            # 调节前后的熵系数都记录下来
+            "entropy_coef_before": entropy_coef_before,
+            "entropy_coef": self.entropy_coef,
+
+            "target_entropy": self.target_entropy
+        }
+
+
+# def test_ppo_with_15dim_state():
+#     """
+#     测试 PPO 是否能够正常接收 15 维动态障碍物状态。
+#
+#     当前测试：
+#         不训练 PPO
+#         不更新网络
+#         不改变 reward
+#         不改变 done
+#         只测试 actor 前向传播、动作采样和 env.step()
+#     """
+#     print("===== PPO 15维状态输入测试 =====")
+#
+#     # 1. 创建环境
+#     env = DeltaEnv(
+#         up=90,
+#         down=-10,
+#         episode_max_steps=250,
+#         use_state_norm=True,
+#         reward_progress_coef=20.0,
+#         reward_distance_coef=1.0,
+#         reward_step_penalty=0.02,
+#         reward_success=50.0,
+#         reward_fail=30.0,
+#         success_radius=5.0
+#     )
+#
+#     # 2. 创建 PPO agent
+#     # 注意：这里 state_dim 必须是 15
+#     state_dim = 15
+#     action_dim = 26
+#     hidden_dim = 1024
+#
+#     device = torch.device("cuda") if torch.cuda.is_available() else torch.device("cpu")
+#
+#     agent = PPO(
+#         state_dim=state_dim,
+#         hidden_dim=hidden_dim,
+#         action_dim=action_dim,
+#         actor_lr=1e-4,
+#         critic_lr=5e-4,
+#         lmbda=0.95,
+#         epochs=3,
+#         eps=0.2,
+#         gamma=0.95,
+#         device=device,
+#         entropy_coef=0.01,
+#
+#         adaptive_entropy=True,
+#         entropy_coef_min=1e-4,
+#         entropy_coef_max=0.02,
+#         target_entropy_ratio=0.40,
+#         entropy_adapt_lr=0.02
+#     )
+#
+#     # 3. reset 得到初始状态
+#     state = env.reset()
+#
+#     print(f"reset 后 state_dim = {len(state)}")
+#     print(f"state 前6维 base_state = {[round(v, 4) for v in state[:6]]}")
+#     print(f"state 后9维 obstacle_state = {[round(v, 4) for v in state[6:]]}")
+#
+#     if len(state) != state_dim:
+#         raise ValueError(
+#             f"状态维度不匹配：env 返回 {len(state)} 维，但 PPO 期望 {state_dim} 维"
+#         )
+#
+#     # 4. 连续测试若干步
+#     for k in range(1, 11):
+#         action, log_prob = agent.take_action(state)
+#
+#         next_state, reward, done, info = env.step(action)
+#
+#         print(
+#             f"step={k:3d} | "
+#             f"action={action:2d} | "
+#             f"log_prob={log_prob:8.4f} | "
+#             f"state_dim={len(state):2d} | "
+#             f"next_state_dim={len(next_state):2d} | "
+#             f"reward={reward:8.3f} | "
+#             f"done={done} | "
+#             f"clearance={info['obstacle_clearance']:8.3f} | "
+#             f"danger={info['obstacle_in_danger_zone']}"
+#         )
+#
+#         if len(next_state) != state_dim:
+#             raise ValueError(
+#                 f"next_state 维度不匹配：env 返回 {len(next_state)} 维，但 PPO 期望 {state_dim} 维"
+#             )
+#
+#         state = next_state
+#
+#         if done:
+#             print("测试中途 done=True，说明触发了成功或越界。")
+#             break
+#
+#     print("PPO 15维状态输入测试通过。")
+
+
+# test_step_info_with_obstacle_risk()
+# raise SystemExit
+#
+#
+# test_obstacle_risk_boundary_cases()
+# raise SystemExit
+#
+#
+# test_env_obstacle_risk()
+# raise SystemExit
+#
+#
+# test_env_agent_obstacle_sync()
+# raise SystemExit
+#
+# test_env_obstacle()
+# raise SystemExit
+#
+# test_agent_start_position_with_obstacle()
+# raise SystemExit
+#
+# test_dynamic_obstacle()
+#
+# test_ee_velocity_tracking()
+# raise SystemExit
+#
+# test_obstacle_features()
+# raise SystemExit
+#
+#
+# test_state_with_obstacle_features()
+# raise SystemExit
+#
+#
+# test_ppo_with_15dim_state()
+# raise SystemExit
+
+
+start_time = time.time()
+
+num_episodes = 2000
+hidden_dim = 1024
+gamma = 0.95
+actor_lr = 1e-4
+critic_lr = 5e-4
+lmbda = 0.95
+epochs = 3
+eps = 0.2
+up = 90
+down = -10
+episode_max_steps = 250
+plot_name_prefix = "10"
+excel_file = "ppo_main_10.xlsx"
+state_dim = 15
+action_dim = 26
+
+# 初始熵系数
+entropy_coef = 0.01
+
+# ===== 自适应 entropy_coef 超参数 =====
+adaptive_entropy = True
+
+# entropy_coef 的上下界，防止它变得过大或过小
+entropy_coef_min = 1e-4
+entropy_coef_max = 0.02
+
+# 目标熵比例：当前动作空间是26维，最大熵约为 log(26)=3.258
+# 0.40 * log(26) ≈ 1.30，比较贴近8号后期稳定策略的熵范围
+target_entropy_ratio = 0.40
+
+# 自适应调节速度，先用小一点，避免震荡
+entropy_adapt_lr = 0.02
+
+
+rollout_steps = 2048        # 特定步数再更新
+use_state_norm = True         # 是否使用状态归一化
+# reward_progress_coef = 20.0  # 距离进展奖励系数
+# reward_distance_coef = 1.0  # 当前距离惩罚系数
+# reward_step_penalty = 0.02  # 每走一步的惩罚
+# reward_success = 50.0  # 到达目标奖励
+# reward_fail = 30.0  # 越界/失败惩罚
+# success_radius = 5.0  # 成功距离阈值
+
+# =========================
+# 奖励函数超参数
+# =========================
+reward_config = {
+    "reward_progress_coef": 20.0,
+    "reward_distance_coef": 1.0,
+    "reward_step_penalty": 0.02,
+    "reward_success": 50.0,
+    "reward_fail": 30.0,
+    "success_radius": 5.0
+}
+
+
+# =========================
+# 动态障碍物超参数
+# =========================
+obstacle_config = {
+    "use_dynamic_obstacle": True,
+
+    # 障碍物运动参数
+    "obstacle_base_pos": [25.0, -60.0, -345.0],
+    "obstacle_amp": [0.0, 35.0, 0.0],
+    "obstacle_period": 80,
+    "obstacle_radius": 8.0,
+    "obstacle_phase": 0.0,
+    "obstacle_dt": 1.0,
+    "obstacle_mode": "sin",
+
+    # 几何风险参数
+    "ee_radius": 5.0,
+    "safety_margin": 3.0,
+
+    # 状态特征归一化参数
+    "obstacle_pos_scale": 100.0,
+    "obstacle_vel_scale": 10.0,
+    "ttc_max": 50.0,
+
+    # ===== collision v1 =====
+    "obstacle_collision_done": True,
+    "reward_obstacle_collision": 40.0,
+
+    # ===== 预留：近距离/TTC惩罚，v1不启用 =====
+    "use_obstacle_near_penalty": False,
+    "obstacle_near_clearance": 10.0,
+    "obstacle_near_penalty_coef": 0.0,
+    "use_ttc_penalty": False,
+    "ttc_threshold": 10.0,
+    "ttc_penalty_coef": 0.0
+}
+
+
+# =========================
+# 保存本次训练配置
+# =========================
+run_config = {
+    "num_episodes": num_episodes,
+    "hidden_dim": hidden_dim,
+    "gamma": gamma,
+    "actor_lr": actor_lr,
+    "critic_lr": critic_lr,
+    "lmbda": lmbda,
+    "epochs": epochs,
+    "eps": eps,
+    "up": up,
+    "down": down,
+    "episode_max_steps": episode_max_steps,
+    "rollout_steps": rollout_steps,
+    "entropy_coef": entropy_coef,
+    "state_dim": state_dim,
+    "action_dim": action_dim,
+
+"entropy_config": {
+        "adaptive_entropy": adaptive_entropy,
+        "entropy_coef_init": entropy_coef,
+        "entropy_coef_min": entropy_coef_min,
+        "entropy_coef_max": entropy_coef_max,
+        "target_entropy_ratio": target_entropy_ratio,
+        "target_entropy": target_entropy_ratio * math.log(26),
+        "entropy_adapt_lr": entropy_adapt_lr
+    },
+
+    "plot_name_prefix": plot_name_prefix,
+    "excel_file": excel_file,
+    "use_state_norm": use_state_norm,
+    "state_norm_type": "angle_center_scale + target_relative_position_by_initial_distance",
+
+    "network_config": {
+            "actor_type": "1_hidden_layer_layernorm_tanh",
+            "critic_type": "2_hidden_layer_layernorm_tanh",
+            "critic_use_layernorm": True,
+            "critic_output_gain": 1.0,
+            "actor_output_gain": 0.01
+        },
+
+
+    "reward_config": reward_config,
+    "obstacle_config": obstacle_config
+}
+
+with open(f"{plot_name_prefix}_config.json", "w", encoding="utf-8") as f:
+    json.dump(run_config, f, ensure_ascii=False, indent=4)
+
+print(f"本次训练配置已保存为：{plot_name_prefix}_config.json")
+
+device = torch.device("cuda") if torch.cuda.is_available() else torch.device("cpu")
+
+env = DeltaEnv(
+    up=up,
+    down=down,
+    episode_max_steps=episode_max_steps,
+    use_state_norm=use_state_norm,
+    **reward_config,
+    **obstacle_config
+)
+
+random.seed(0)
+np.random.seed(0)
+torch.manual_seed(0)
+
+
+agent = PPO(
+    state_dim=state_dim,
+    hidden_dim=hidden_dim,
+    action_dim=action_dim,
+    actor_lr=actor_lr,
+    critic_lr=critic_lr,
+    lmbda=lmbda,
+    epochs=epochs,
+    eps=eps,
+    gamma=gamma,
+    device=device,
+    entropy_coef=entropy_coef,
+
+    adaptive_entropy=adaptive_entropy,
+    entropy_coef_min=entropy_coef_min,
+    entropy_coef_max=entropy_coef_max,
+    target_entropy_ratio=target_entropy_ratio,
+    entropy_adapt_lr=entropy_adapt_lr
+)
+
+return_list = []
+action_list = []
+action_list_op = []
+return_list_op = []
+return_list_op_act = []
+action_len_list = []
+episode_return_op = 0
+episode_return_op_act = 0
+rollout_dict = make_transition_dict()
+rollout_episode_count = 0
+rollout_step_count = 0
+update_count = 0
+
+# ===== 最高 return 动作序列记录：全局 + 后期 =====
+best_return_actions_all = []          # 全部 episode 中 return 最高的动作序列
+best_return_all = None                # 全部 episode 中最高 return
+best_return_episode_all = None        # 全部 episode 中最高 return 所在 episode
+best_return_steps_all = None          # 全部 episode 中最高 return 的步数
+best_return_terminal_reason_all = None
+
+best_return_actions_late = []         # 后期 episode 中 return 最高的动作序列
+best_return_late = None               # 后期 episode 中最高 return
+best_return_episode_late = None       # 后期最高 return 所在 episode
+best_return_steps_late = None         # 后期最高 return 的步数
+best_return_terminal_reason_late = None
+
+# 后期窗口：默认从训练总轮数的 75% 之后开始记录
+late_start_episode = int(num_episodes * 0.75) + 1
+
+update_log_list = []    # 后面每次 PPO 更新后，把这一轮 update 的诊断指标追加进去
+
+success_list = []              # 每轮是否成功，成功为1，失败为0
+final_distance_list = []       # 每轮结束时距离目标多远
+success_episode_list = []      # 成功发生在哪些episode
+success_action_list = []       # 每次成功对应的动作序列
+
+# ===== 动态障碍物风险日志 =====
+min_obstacle_clearance_list = []       # 每个 episode 中最小 clearance
+min_obstacle_center_dist_list = []     # 每个 episode 中末端到障碍物中心的最近距离
+danger_count_list = []                 # 每个 episode 中进入危险区的步数
+danger_list = []                       # 每个 episode 是否进入过危险区，进入为1，否则0
+final_obstacle_clearance_list = []     # 每个 episode 最后一步的 clearance
+
+collision_count_list = []              # 每个 episode 中碰撞次数；v1中通常是0或1
+collision_list = []                    # 每个 episode 是否发生过碰撞
+safe_success_list = []                 # 每个 episode 是否安全成功
+terminal_reason_list = []              # 每个 episode 的终止原因
+
+best_success_actions = []
+best_success_steps = None
+best_success_return = None
+first_success_episode = None
+
+try:
+    # =========================
+    # 更稳健的训练分段逻辑
+    # 支持 num_episodes 小于10，也支持不能被10整除
+    # =========================
+    num_iterations = 10
+    episodes_per_iteration = max(1, math.ceil(num_episodes / num_iterations))
+
+    global_episode_counter = 0
+
+    for i in range(num_iterations):
+        remaining_episodes = num_episodes - global_episode_counter
+
+        if remaining_episodes <= 0:
+            break
+
+        current_iteration_episodes = min(
+            episodes_per_iteration,
+            remaining_episodes
+        )
+
+        with tqdm(
+            total=current_iteration_episodes,
+            desc='Iteration %d' % i
+        ) as pbar:
+
+            for i_episode in range(current_iteration_episodes):
+                global_episode = global_episode_counter
+                episode_number = global_episode + 1
+
+                episode_steps = 0
+                episode_return = 0
+                action_list = []
+
+                episode_success = False
+                episode_final_distance = None
+                episode_final_pos = None
+
+                # ===== 当前 episode 的动态障碍物风险统计 =====
+                episode_min_obstacle_clearance = None
+                episode_min_obstacle_center_dist = None
+                episode_danger_count = 0
+                episode_danger = False
+                episode_final_obstacle_clearance = None
+
+                episode_collision_count = 0
+                episode_collision = False
+                episode_safe_success = False
+                episode_terminal_reason = "not_terminal"
+
+                state = env.reset()
+                done = False
+
+                while not done:
+                    episode_steps += 1
+
+                    action, log_prob = agent.take_action(state)
+                    next_state, reward, env_done, info = env.step(action)
+
+                    # 训练期截断：不是环境真正成功/失败，只是防止随机策略走太久
+                    # env_done：环境真的终止，比如成功或越界
+                    # timeout：只是步数到了，被训练循环截断
+                    # done：最终是否结束本轮
+                    timeout = episode_steps >= episode_max_steps
+                    done = env_done or timeout
+
+                    # 训练用的真实终止标志：
+                    # 只有成功或越界这种 env_done 才是真正 terminal
+                    done_for_train = env_done
+
+                    # episode 边界：
+                    # env_done 或 timeout 都会结束当前 episode
+                    episode_end = done
+
+                    if info.get("safe_success", False):
+                        episode_success = True
+                        episode_safe_success = True
+
+                    if info.get("obstacle_collision", False):
+                        episode_collision = True
+                        episode_collision_count += 1
+
+                    if done:
+                        if env_done:
+                            episode_terminal_reason = info.get("terminal_reason", "env_done")
+                        elif timeout:
+                            episode_terminal_reason = "timeout"
+
+                    if info["success"]:
+                        episode_success = True
+
+                    episode_final_distance = info["distance"]
+                    episode_final_pos = (info["x"], info["y"], info["z"])
+
+                    # ===== 更新当前 episode 的动态障碍物风险统计 =====
+                    obstacle_clearance = info.get("obstacle_clearance", None)
+                    obstacle_center_dist = info.get("obstacle_center_dist", None)
+                    obstacle_in_danger_zone = info.get("obstacle_in_danger_zone", False)
+
+                    if obstacle_clearance is not None:
+                        episode_final_obstacle_clearance = obstacle_clearance
+
+                        if episode_min_obstacle_clearance is None:
+                            episode_min_obstacle_clearance = obstacle_clearance
+                        else:
+                            episode_min_obstacle_clearance = min(
+                                episode_min_obstacle_clearance,
+                                obstacle_clearance
+                            )
+
+                    if obstacle_center_dist is not None:
+                        if episode_min_obstacle_center_dist is None:
+                            episode_min_obstacle_center_dist = obstacle_center_dist
+                        else:
+                            episode_min_obstacle_center_dist = min(
+                                episode_min_obstacle_center_dist,
+                                obstacle_center_dist
+                            )
+
+                    if obstacle_in_danger_zone:
+                        episode_danger = True
+                        episode_danger_count += 1
+
+                    rollout_dict['states'].append(state)
+                    rollout_dict['actions'].append(action)
+                    rollout_dict['next_states'].append(next_state)
+                    rollout_dict['rewards'].append(reward)
+
+                    # 注意：这里不要再存 done
+                    # dones 只表示环境真实终止，不包括 timeout
+                    rollout_dict['dones'].append(done_for_train)
+
+                    # episode_ends 表示这一轮是否结束，包括 timeout
+                    rollout_dict['episode_ends'].append(episode_end)
+
+                    rollout_dict['log_probs'].append(log_prob)
+
+                    state = next_state
+                    action_list.append(action)
+                    episode_return += reward
+                    rollout_step_count += 1
+
+                # # 收集特定数量episode再更新
+                return_list.append(episode_return)
+
+                # =========================
+                # 记录全局最高 return 的动作序列
+                # =========================
+
+                if best_return_all is None or episode_return > best_return_all:
+                    best_return_all = episode_return
+                    best_return_actions_all = action_list.copy()
+                    best_return_episode_all = episode_number
+                    best_return_steps_all = episode_steps
+                    best_return_terminal_reason_all = episode_terminal_reason
+
+                # =========================
+                # 每个 episode 结束后更新成功记录
+                # =========================
+                success_value = 1 if episode_success else 0
+                success_list.append(success_value)
+                final_distance_list.append(episode_final_distance)
+
+                danger_value = 1 if episode_danger else 0
+
+                min_obstacle_clearance_list.append(episode_min_obstacle_clearance)
+                min_obstacle_center_dist_list.append(episode_min_obstacle_center_dist)
+                danger_count_list.append(episode_danger_count)
+                danger_list.append(danger_value)
+                final_obstacle_clearance_list.append(episode_final_obstacle_clearance)
+
+                collision_value = 1 if episode_collision else 0
+                safe_success_value = 1 if episode_safe_success else 0
+
+                collision_count_list.append(episode_collision_count)
+                collision_list.append(collision_value)
+                safe_success_list.append(safe_success_value)
+                terminal_reason_list.append(episode_terminal_reason)
+
+                if episode_success:
+                    success_episode_list.append(episode_number)
+                    success_action_list.append(action_list.copy())
+
+                    if first_success_episode is None:
+                        first_success_episode = episode_number
+
+                    if best_success_steps is None or episode_steps < best_success_steps:
+                        best_success_steps = episode_steps
+                        best_success_actions = action_list.copy()
+                        best_success_return = episode_return
+                #
+                rollout_episode_count += 1
+                # rollout_step_count += episode_steps
+
+                # if rollout_episode_count >= rollout_episodes:
+                #     # 每更新一次打印出内容
+                #     update_info = agent.update(rollout_dict)
+                if rollout_step_count >= rollout_steps:
+                    update_info = agent.update(rollout_dict)
+                    update_count += 1
+
+                    print(
+                        f"\nPPO更新一次："
+                        f"update={update_count}, "
+                        f"rollout_episodes={rollout_episode_count}, "
+                        f"total_episodes={len(return_list)}, "
+                        f"rollout_steps={rollout_step_count}, "
+
+                        f"entropy={update_info['entropy']:.3f}, "
+                        f"target_entropy={update_info['target_entropy']:.3f}, "
+                        f"entropy_coef={update_info['entropy_coef']:.6f}, "
+
+                        f"approx_kl={update_info['approx_kl']:.5f}, "
+                        f"clip_fraction={update_info['clip_fraction']:.3f}, "
+
+                        f"actor_loss={update_info['actor_loss']:.3f}, "
+                        f"critic_loss={update_info['critic_loss']:.3f}"
+                    )
+
+                    # =========================
+                    # 保存本次 PPO 更新日志
+                    # 注意：必须放在清空 rollout_episode_count 和 rollout_step_count 之前
+                    # =========================
+                    update_log_list.append({
+                        "update": update_count,
+                        "total_episodes": len(return_list),
+                        "rollout_episodes": rollout_episode_count,
+                        "rollout_steps": rollout_step_count,
+                        "entropy": update_info["entropy"],
+                        "target_entropy": update_info["target_entropy"],
+                        "entropy_coef_before": update_info["entropy_coef_before"],
+                        "entropy_coef": update_info["entropy_coef"],
+                        "approx_kl": update_info["approx_kl"],
+                        "clip_fraction": update_info["clip_fraction"],
+                        "actor_loss": update_info["actor_loss"],
+                        "critic_loss": update_info["critic_loss"]
+                    })
+
+                    # 清空本次 rollout 数据，准备收集下一批
+                    rollout_dict = make_transition_dict()
+                    rollout_episode_count = 0
+                    rollout_step_count = 0
+
+
+                # =========================
+                # 记录后期最高 return 的动作序列
+                # 后期定义：episode_number >= late_start_episode
+                # =========================
+                if episode_number >= late_start_episode:
+                    if best_return_late is None or episode_return > best_return_late:
+                        best_return_late = episode_return
+                        best_return_actions_late = action_list.copy()
+                        best_return_episode_late = episode_number
+                        best_return_steps_late = episode_steps
+                        best_return_terminal_reason_late = episode_terminal_reason
+
+                    # 下面这两个旧变量先保留，用于兼容原来的 finally 打印
+                    action_list_op = best_return_actions_late.copy()
+                    episode_return_op = best_return_late
+
+                # if (i_episode + 1) % 10 == 0:
+                recent_success_rate = np.mean(success_list[-10:]) if len(success_list) >= 1 else 0.0
+                recent_safe_success_rate = np.mean(safe_success_list[-10:]) if len(safe_success_list) >= 1 else 0.0
+                recent_collision_rate = np.mean(collision_list[-10:]) if len(collision_list) >= 1 else 0.0
+                recent_danger_rate = np.mean(danger_list[-10:]) if len(danger_list) >= 1 else 0.0
+
+                recent_clearance_values = [
+                    v for v in min_obstacle_clearance_list[-10:]
+                    if v is not None
+                ]
+
+                recent_min_clearance = (
+                    float(np.mean(recent_clearance_values))
+                    if len(recent_clearance_values) > 0
+                    else float("nan")
+                )
+
+                pbar.set_postfix({
+                    'episode': '%d' % episode_number,
+                    'return': '%.3f' % np.mean(return_list[-10:]),
+                    'safe_success_10': '%.2f' % recent_safe_success_rate,
+                    'collision_10': '%.2f' % recent_collision_rate,
+                    'danger_rate_10': '%.2f' % recent_danger_rate,
+                    'avg_min_clear_10': '%.2f' % recent_min_clearance,
+                    'terminal': episode_terminal_reason,
+                    'ep_steps': episode_steps
+                })
+                pbar.update(1)
+                global_episode_counter += 1
+
+        # 没凑够rollout_episode数据更新一次避免浪费
+        # if len(rollout_dict['states']) > 0:
+        #     agent.update(rollout_dict)
+        #     print(
+        #         f"\n训练结束前补充更新一次："
+        #         f"rollout_episodes={rollout_episode_count}, "
+        #         f"rollout_steps={rollout_step_count}"
+        #     )
+
+except KeyboardInterrupt:
+    print("\n检测到你主动终止训练，正在保存当前 PPO 结果...")
+
+finally:
+    print("奖励列表：", return_list)
+    print("所需动作序列：", action_list_op)
+    print("所需动作数量：", len(action_list_op))
+    print("奖励值：", episode_return_op)
+    print("所需动作序列1：", return_list_op_act)
+    print("所需动作数量1：", len(return_list_op_act))
+    print("奖励值1：", episode_return_op_act)
+    total_success = sum(success_list)
+    success_rate = total_success / len(success_list) if len(success_list) > 0 else 0.0
+
+    print("全局最高return所在episode：", best_return_episode_all)
+    print("全局最高return：", best_return_all)
+    print("全局最高return步数：", best_return_steps_all)
+    print("全局最高return终止原因：", best_return_terminal_reason_all)
+    print("全局最高return动作序列：", best_return_actions_all)
+
+    print("后期最高return所在episode：", best_return_episode_late)
+    print("后期最高return：", best_return_late)
+    print("后期最高return步数：", best_return_steps_late)
+    print("后期最高return终止原因：", best_return_terminal_reason_late)
+    print("后期最高return动作序列：", best_return_actions_late)
+
+    print("成功次数：", total_success)
+    print("成功率：", success_rate)
+    print("第一次成功episode：", first_success_episode)
+    print("最短成功步数：", best_success_steps)
+    print("最短成功动作序列：", best_success_actions)
+    print("最短成功轨迹奖励：", best_success_return)
+
+    total_danger_episodes = int(sum(danger_list)) if len(danger_list) > 0 else 0
+    danger_rate = (
+        total_danger_episodes / len(danger_list)
+        if len(danger_list) > 0
+        else 0.0
+    )
+
+    valid_min_clearance_values = [
+        v for v in min_obstacle_clearance_list
+        if v is not None
+    ]
+
+    overall_min_obstacle_clearance = (
+        float(np.min(valid_min_clearance_values))
+        if len(valid_min_clearance_values) > 0
+        else None
+    )
+
+    total_collision_episodes = int(sum(collision_list)) if len(collision_list) > 0 else 0
+    collision_rate = (
+        total_collision_episodes / len(collision_list)
+        if len(collision_list) > 0
+        else 0.0
+    )
+
+    total_safe_success = int(sum(safe_success_list)) if len(safe_success_list) > 0 else 0
+    safe_success_rate = (
+        total_safe_success / len(safe_success_list)
+        if len(safe_success_list) > 0
+        else 0.0
+    )
+
+    print("安全成功次数：", total_safe_success)
+    print("安全成功率：", safe_success_rate)
+    print("碰撞episode数：", total_collision_episodes)
+    print("碰撞率：", collision_rate)
+
+    success_record = {
+        "total_episodes": len(return_list),
+        "total_success": int(sum(success_list)),
+        "success_rate": float(sum(success_list) / len(success_list)) if len(success_list) > 0 else 0.0,
+        "first_success_episode": first_success_episode,
+        "success_episode_list": success_episode_list,
+        "best_success_steps": best_success_steps,
+        "best_success_return": best_success_return,
+        "best_success_actions": best_success_actions,
+
+        # ===== 动态障碍物风险统计 =====
+        "total_danger_episodes": total_danger_episodes,
+        "danger_rate": float(danger_rate),
+        "overall_min_obstacle_clearance": overall_min_obstacle_clearance,
+
+        "total_safe_success": total_safe_success,
+        "safe_success_rate": float(safe_success_rate),
+        "total_collision_episodes": total_collision_episodes,
+        "collision_rate": float(collision_rate),
+        "collision_count_total": int(sum(collision_count_list)) if len(collision_count_list) > 0 else 0,
+
+        # ===== 最高 return 记录 =====
+        "best_return_episode_all": best_return_episode_all,
+        "best_return_all": best_return_all,
+        "best_return_steps_all": best_return_steps_all,
+        "best_return_terminal_reason_all": best_return_terminal_reason_all,
+        "best_return_actions_all": best_return_actions_all,
+
+        "best_return_episode_late": best_return_episode_late,
+        "best_return_late": best_return_late,
+        "best_return_steps_late": best_return_steps_late,
+        "best_return_terminal_reason_late": best_return_terminal_reason_late,
+        "best_return_actions_late": best_return_actions_late
+    }
+
+    with open(f"{plot_name_prefix}_success_record.json", "w", encoding="utf-8") as f:
+        json.dump(success_record, f, ensure_ascii=False, indent=4)
+
+    print(f"成功记录已保存为：{plot_name_prefix}_success_record.json")
+
+    end_time = time.time()
+    execution_time = end_time - start_time
+    print("代码执行时间：", execution_time, "秒")
+    print("当前已完成 episode 数：", len(return_list))
+
+    save_training_results(
+        return_list=return_list,
+        plot_name_prefix=plot_name_prefix,
+        excel_file=excel_file
+    )
+
+    episode_log_df = pd.DataFrame({
+        "episode": list(range(1, len(return_list) + 1)),
+        "return": return_list,
+        "success": success_list,
+        "final_distance": final_distance_list,
+
+        # ===== 动态障碍物风险日志 =====
+        "min_obstacle_clearance": min_obstacle_clearance_list,
+        "min_obstacle_center_dist": min_obstacle_center_dist_list,
+        "danger_count": danger_count_list,
+        "danger": danger_list,
+        "final_obstacle_clearance": final_obstacle_clearance_list,
+
+        "collision_count": collision_count_list,
+        "collision": collision_list,
+        "safe_success": safe_success_list,
+        "terminal_reason": terminal_reason_list
+    })
+
+
+    episode_log_file = f"{plot_name_prefix}_episode_log.xlsx"
+    episode_log_df.to_excel(episode_log_file, index=False)
+    print("每轮训练记录已保存为：", episode_log_file)
+
+    # =========================
+    # 保存每次 PPO 更新的诊断日志
+    # =========================
+    if len(update_log_list) > 0:
+        update_log_file = f"{plot_name_prefix}_update_log.xlsx"
+        pd.DataFrame(update_log_list).to_excel(update_log_file, index=False)
+        print("PPO更新日志已保存为：", update_log_file)
+
+

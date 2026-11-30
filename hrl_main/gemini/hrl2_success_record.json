@@ -1,0 +1,44 @@
+{
+    "stage": "stage1",
+    "total_episodes": 3000,
+    "safe_success_rate": 0.9583333333333334,
+    "collision_rate": 0.041666666666666664,
+    "danger_rate": 0.041666666666666664,
+    "mean_steps": 64.08466666666666,
+    "mean_return": 17.705114127709372,
+    "terminal_reason_counts": {
+        "obstacle_collision": 125,
+        "safe_success": 2875
+    },
+    "option_usage_totals": {
+        "direct": 8816,
+        "detour_1": 2177,
+        "detour_2": 2146,
+        "detour_3": 2087,
+        "detour_4": 2157,
+        "detour_5": 2198,
+        "detour_6": 2250,
+        "detour_7": 2131,
+        "detour_8": 2249,
+        "retreat": 2886
+    },
+    "mean_frac_option0": 0.3293555798504951,
+    "mean_subgoal_reach_rate": 0.3392972370027571,
+    "mean_option_len": 6.810455588021035,
+    "risk_interrupts_total": 6062,
+    "step_displacement_stats": null,
+    "max_abs_option0_obs_diff": 0.0,
+    "high_update_count": 0,
+    "low_update_count": 93,
+    "eval_history": [],
+    "best_eval_safe_success_rate": null,
+    "checkpoint_path": "C:\\19039\\Desktop\\训练代码\\Delta\\PPO\\hrl_main\\saved_models\\2_hrl_checkpoint.pth",
+    "best_checkpoint_path": null,
+    "load_notes": [
+        "低层 actor 来自扁平模型 C:\\19039\\Desktop\\训练代码\\Delta\\PPO\\ppo_main_26\\saved_models\\26_checkpoint.pth；低层 critic 和优化器为新建",
+        "高层从零初始化"
+    ],
+    "training_finished_cleanly": true,
+    "training_interrupted": false,
+    "execution_time_sec": 3281.7769491672516
+}
